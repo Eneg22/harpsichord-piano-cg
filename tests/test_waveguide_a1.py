@@ -38,9 +38,13 @@ def test_design_pitch_and_stability(fs, dispersion):
 
 
 def test_pitch_measured_c4_c5():
-    """合成した音の第 1 倍音の周波数(長い FFT の山)が ±2 セント以内。"""
+    """合成した音の第 1 倍音の周波数(長い FFT の山)が ±2 セント以内。
+
+    A1 の音(うなりなし)で確かめる。A2 では 2 本の山が ±beat/2 に分かれ、2 s の窓では分離できず山の位置が
+    減衰の差で偏る(A2 の音高は tests/test_waveguide_a2.py で長い窓と A0 の方法で確かめる)。
+    """
     fs = 44100
-    p, _ = load_waveguide_params()
+    p, _ = load_waveguide_params(beat_enabled=False)
     for k in (0, 12):
         y = render_offline(pluck(0.05, k), fs, 2.05, p).astype(float)[int(0.1 * fs):]
         n_fft = 1 << 20

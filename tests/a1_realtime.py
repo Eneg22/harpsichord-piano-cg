@@ -1,6 +1,6 @@
 """A1: 別プロセスの音声で 13 音を同時に鳴らし、CPU 使用率と途切れを測る(実際にスピーカーから音が出る)。
 
-実行:  .venv/bin/python tests/a1_realtime.py [--synth waveguide|toy] [--rounds 3] [--hold 4.0]
+実行:  .venv/bin/python tests/a1_realtime.py [--synth waveguide|a1|toy] [--rounds 3] [--hold 4.0]
 手順: 起動 → 1 s 無音 → 13 鍵に damper_lift + pluck を同時に送る → hold 秒鳴らす → damper_touch → 1 s …を rounds 回。
 測るもの(音声プロセスが 10 Hz で送る統計から):
   CPU 使用率 = 音声プロセスの CPU 時間(全スレッド)の増分 / 実時間の増分(1 コア = 100%)
@@ -48,7 +48,7 @@ def load(a: dict, b: dict) -> tuple[float, float]:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--synth", choices=["waveguide", "toy"], default="waveguide")
+    ap.add_argument("--synth", choices=["waveguide", "a1", "toy"], default="waveguide")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--hold", type=float, default=4.0)
     args = ap.parse_args()

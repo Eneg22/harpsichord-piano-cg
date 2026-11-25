@@ -30,6 +30,18 @@
   damper_lift で ρ → 1 に戻す。起動時はダンパーが弦に乗っている(ρ = ρ_d)。
 - pluck: その弦に励振を足すだけ(鳴っている振動とは重ね合わせ)。ふつうは damper_touch で消えたあとに来る。
 
+A2: うなりと 2 段の減衰(spec の beating)。1 鍵に上のループを 2 本(V と H)持たせ、出力で混ぜる。
+- 2 本の第 1 倍音を f1 ∓ beat/2 に置く(第 n 倍音の差 ≈ n·beat → 周期 ≈ 1/(n·beat))。H は B も少し変える。
+- 低い周波数だけ 2 本の損失を変える(形 w(f) = 1 / (1 + (f/knee)^order)、高い倍音では 0):
+  V: 減衰率 σ_V(f) = σ(f) + (ln 1000 / fast_T60)·w(f)(速く減る)
+  H: T60_H(f) = T60(f)·(1 + (slow_T60_scale − 1)·w(f))(少し長い尾)
+  高い倍音では 2 本の減衰が同じなので、うなりの深さが一定で全体の T60(f) は A1 と同じ。
+- 出力 = (V + mix·H) / (1 + mix)。2 本とも同じ励振で弾く(始めは同位相 → 最初の 1 周期の RMS は A1 と同じ)。
+- 音ごとのばらつき(beat, mix, B, fast_T60)は seed と MIDI 番号で決まる乱数(毎回同じ)。
+- 実装: 2 本を独立な「弦」として同じカーネルで回す(鍵 k → 弦 2k, 2k+1)。重みは弦ごとの gain に入れる。
+- 特定の倍音だけに 2 次共振器を足す方式は採らなかった。A0 の周期が低い倍音でほぼ 1/n で、2 本の導波管なら
+  パラメータ 1 つ(beat)でその形が出る。共振器は倍音ごとに周波数・減衰・振幅が要り、2 段の減衰も別に作る必要がある。
+
 合成のループは numba(_render_kernel)。handle() は状態の数値を書き換えるだけ(コールバックの中で配列を作らない)。
 フィルタの設計(scipy)は起動時に 1 回だけ。
 """
@@ -77,6 +89,19 @@ class WaveguideParams:
     damper_T60: float
     damper_ramp: float
     silent_rel: float
+    # A2: うなり(spec の beating。説明は冒頭)
+    beat_enabled: bool = False
+    beat_hz: tuple[float, float] = (0.12, 0.30)
+    beat_mix: float = 0.35
+    mix_spread: float = 0.25
+    B_spread: float = 0.3
+    fast_T60: float = 2.5
+    fast_T60_spread: float = 0.4
+    slow_T60_scale: float = 1.3
+    fast_knee: float = 600.0
+    fast_order: float = 4.0
+    seed: int = 2026
+    mix_scale: float = 1.0        # 聞き比べ用(弱め/強め)。mix に掛ける。spec には書かない
 
     @property
     def damper_release(self) -> float:
@@ -105,6 +130,12 @@ def load_waveguide_params(path: str | Path = WAVEGUIDE_SPEC, **override) -> tupl
         max_loop_gain=dc["max_loop_gain"],
         beta=pl["beta"], rms=pl["rms"], max_harmonic_hz=pl["max_harmonic"],
         damper_T60=dm["T60"], damper_ramp=dm["ramp"], silent_rel=vo["silent_rel"])
+    bt = si.get("beating")
+    if bt is not None:
+        p = replace(p, beat_enabled=bool(bt["enabled"]), beat_hz=tuple(bt["beat"]), beat_mix=bt["mix"],
+                    mix_spread=bt["mix_spread"], B_spread=bt["B_spread"], fast_T60=bt["fast_T60"],
+                    fast_T60_spread=bt["fast_T60_spread"], slow_T60_scale=bt["slow_T60_scale"], fast_knee=bt["fast_knee"],
+                    fast_order=bt["fast_knee_order"], seed=int(bt["seed"]))
     return replace(p, **override), assumed
 
 
@@ -144,6 +175,33 @@ class StringDesign:
     partial_T60: np.ndarray   # 設計上の T60 [s](フィルタの応答から)
     partial_T60_target: np.ndarray
     max_gain: float           # 全周波数での損失 FIR の最大利得(< 1 なら安定)
+    weight: float = 1.0       # A2: 出力の重み(V = 1/(1+mix), H = mix/(1+mix))。gain に掛け込み済み
+    pol: str = "-"            # A2: "V" / "H" / "-"(A1 の 1 本)
+    shift_hz: float = 0.0     # A2: 第 1 倍音を目標からずらした量 [Hz]
+
+
+@dataclass(frozen=True)
+class Polarization:
+    """A2: 1 本の導波管の、A1 からの変更点。"""
+    pol: str
+    shift_hz: float          # 第 1 倍音のずれ [Hz]
+    B_scale: float           # B の倍率
+    extra_T60: float | None  # 低い周波数に足す損失の T60 [s](None = 足さない)
+    slow_scale: float        # 低い周波数の T60 の倍率(1 = A1 のまま)
+    weight: float            # 出力の重み
+
+
+def polarizations(key: int, p: WaveguideParams) -> list[Polarization]:
+    """鍵ごとの導波管の一覧。うなりなしなら A1 と同じ 1 本。ばらつきは seed と MIDI 番号で決まる(毎回同じ)。"""
+    if not p.beat_enabled:
+        return [Polarization("-", 0.0, 1.0, None, 1.0, 1.0)]
+    rng = np.random.default_rng([p.seed, p.lowest_midi + key])
+    beat = math.exp(rng.uniform(math.log(p.beat_hz[0]), math.log(p.beat_hz[1])))
+    mix = p.beat_mix * p.mix_scale * rng.uniform(1 - p.mix_spread, 1 + p.mix_spread)
+    b_scale = 1.0 + rng.uniform(-p.B_spread, p.B_spread)
+    fast = p.fast_T60 * math.exp(rng.uniform(-1, 1) * math.log1p(p.fast_T60_spread))
+    return [Polarization("V", -beat / 2, 1.0, fast, 1.0, 1.0 / (1 + mix)),
+            Polarization("H", +beat / 2, b_scale, None, p.slow_T60_scale, mix / (1 + mix))]
 
 
 def _loop_phase(w, n_int, half, ap_a, ap_k, th_a):
@@ -208,12 +266,12 @@ def _design_dispersion(fs, f0, B, half, p: WaveguideParams):
     return best[1], best[2]
 
 
-def _design_loss_fir(fs, f_part, n_part, half, p: WaveguideParams):
+def _design_loss_fir(fs, f_part, n_part, half, p: WaveguideParams, T60_fn=None):
     """線形位相 FIR(2·half+1 タップ)。各倍音で 1 周の利得 g_n を目標にする。
 
     誤差の重み: 利得 ≈ 1 なので減衰率 ∝ (1 − G)。(G − g)/(1 − g) は「減衰率の相対誤差」= T60 の相対誤差にほぼ等しい。
     """
-    T60 = p.T60(f_part)
+    T60 = (T60_fn or p.T60)(f_part)
     g = 10.0 ** (-3.0 * (n_part / f_part) / T60)       # 1 周の時間 = n/f_n 秒
     w = 2 * math.pi * f_part / fs
     A = np.hstack([np.ones((len(w), 1))] + [2 * np.cos(k * w)[:, None] for k in range(1, half + 1)])
@@ -245,9 +303,13 @@ def _excitation(fs, f0, beta, p: WaveguideParams):
     return s
 
 
-def design_string(fs: float, key: int, p: WaveguideParams) -> StringDesign:
+def design_string(fs: float, key: int, p: WaveguideParams, pol: Polarization | None = None) -> StringDesign:
+    pol = pol or Polarization("-", 0.0, 1.0, None, 1.0, 1.0)
     f0 = p.f0(key)
-    B = p.B(f0) if p.dispersion else 0.0
+    B0 = p.B(f0) if p.dispersion else 0.0
+    B = B0 * pol.B_scale
+    # A2: 第 1 倍音を、A1 の第 1 倍音 f0·√(1+B0) から shift_hz ずらす(B を変えた H でも基準は同じ)
+    f0 = (f0 * math.sqrt(1 + B0) + pol.shift_hz) / math.sqrt(1 + B)
     half = p.fir_half
     nmax = int(0.5 * fs // f0)
     n = np.arange(1, nmax + 1)
@@ -261,15 +323,30 @@ def design_string(fs: float, key: int, p: WaveguideParams) -> StringDesign:
     f_real = _partials(fs, n, n_int, half, ap_a, ap_k, th_a, f_t)
     keep = f_real < 0.5 * fs * 0.999
     n, f_real, f_t = n[keep], f_real[keep], f_t[keep]
-    fir, T60_d, T60_t, gmax = _design_loss_fir(fs, f_real, n, half, p)
+    T60_fn = None
+    if pol.extra_T60 is not None or pol.slow_scale != 1.0:
+        def T60_fn(f, _x=pol.extra_T60, _k=pol.slow_scale):
+            f = np.asarray(f)
+            w = 1.0 / (1.0 + (f / p.fast_knee) ** p.fast_order)    # 低い周波数だけ 1 に近い
+            T = p.T60(f) * (1.0 + (_k - 1.0) * w)
+            if _x is None:
+                return T
+            return 6.907755 / (6.907755 / T + (6.907755 / _x) * w)
+    fir, T60_d, T60_t, gmax = _design_loss_fir(fs, f_real, n, half, p, T60_fn)
     exc = _excitation(fs, f0, p.beta, p)
     dexc = np.diff(exc, prepend=0.0)
-    gain = p.rms / float(np.sqrt(np.mean(dexc ** 2)))
+    gain = p.rms / float(np.sqrt(np.mean(dexc ** 2))) * pol.weight
     rho_d = 10.0 ** (-3.0 / (f0 * p.damper_T60))
     return StringDesign(key=key, name=midi_name(p.lowest_midi + key), f0=f0, B=B, fs=fs, n_int=n_int, d_frac=d,
                         thiran_a=th_a, fir=fir, ap_a=ap_a, ap_k=ap_k, rho_damped=rho_d, exc=exc, gain=gain,
                         loop_len=fs / f_t[0], partial_n=n, partial_f=f_real, partial_f_target=f_t,
-                        partial_T60=T60_d, partial_T60_target=T60_t, max_gain=gmax)
+                        partial_T60=T60_d, partial_T60_target=T60_t, max_gain=gmax,
+                        weight=pol.weight, pol=pol.pol, shift_hz=pol.shift_hz)
+
+
+def design_key(fs: float, key: int, p: WaveguideParams) -> list[StringDesign]:
+    """1 鍵の導波管(A1: 1 本、A2: V と H の 2 本)。"""
+    return [design_string(fs, key, p, q) for q in polarizations(key, p)]
 
 
 # ====================================================================== 合成(numba)
@@ -322,13 +399,15 @@ def _render_kernel(out, n, active, buf, wpos, n_int, fir, n_fir, ap_a, ap_k, ap_
 
 
 class WaveguideSynth:
-    """ToySynth と同じ使い方(handle / render / n_active)。key_id k → 弦 k(C4 + k 半音)。"""
+    """ToySynth と同じ使い方(handle / render / n_active)。key_id k → 鍵 k(C4 + k 半音)の導波管(A1: 1 本、A2: 2 本)。"""
 
     def __init__(self, fs: float, params: WaveguideParams):
         self.fs = float(fs)
         self.p = params
-        self.designs = [design_string(self.fs, k, params) for k in range(params.n_keys)]
-        S = params.n_keys
+        per_key = [design_key(self.fs, k, params) for k in range(params.n_keys)]
+        self.n_per_key = len(per_key[0])
+        self.designs = [d for ds in per_key for d in ds]       # 弦 s = 鍵 s // n_per_key
+        S = len(self.designs)
         nf = max(len(d.fir) for d in self.designs)
         ne = max(len(d.exc) for d in self.designs)
         kmax = max(1, max(d.ap_k for d in self.designs))
@@ -356,7 +435,7 @@ class WaveguideSynth:
         self.yprev = np.zeros(S)
         self.env = np.zeros(S)
         self.env_decay = math.exp(-1.0 / (0.02 * self.fs))   # 包絡の追従(時定数 20 ms)
-        self.silent = np.full(S, params.rms * params.silent_rel)
+        self.silent = np.array([params.rms * params.silent_rel * d.weight for d in self.designs])
         for s, d in enumerate(self.designs):
             self.fir[s, :len(d.fir)] = d.fir
             self.exc[s, :len(d.exc)] = d.exc
@@ -365,21 +444,23 @@ class WaveguideSynth:
 
     # ------------------------------------------------------------------ イベント(状態を書き換えるだけ)
     def handle(self, ev: Event) -> None:
-        s = ev.key_id
-        if not 0 <= s < self.p.n_keys:
+        k = ev.key_id
+        if not 0 <= k < self.p.n_keys:
             return
-        if ev.kind == EventKind.PLUCK:
-            self.exc_pos[s] = 0
-            self.active[s] = True
-            self.env[s] = 1.0
-        elif ev.kind == EventKind.DAMPER_TOUCH:
-            self.rho_target[s] = self.rho_d[s]
-        elif ev.kind == EventKind.DAMPER_LIFT:
-            self.rho_target[s] = 1.0
+        for s in range(k * self.n_per_key, (k + 1) * self.n_per_key):   # 1 鍵の導波管すべてに同じ操作
+            if ev.kind == EventKind.PLUCK:
+                self.exc_pos[s] = 0
+                self.active[s] = True
+                self.env[s] = 1.0
+            elif ev.kind == EventKind.DAMPER_TOUCH:
+                self.rho_target[s] = self.rho_d[s]
+            elif ev.kind == EventKind.DAMPER_LIFT:
+                self.rho_target[s] = 1.0
 
     @property
     def n_active(self) -> int:
-        return int(self.active.sum())
+        """鳴っている鍵の数(導波管の本数ではない)。"""
+        return int(self.active.reshape(self.p.n_keys, self.n_per_key).any(axis=1).sum())
 
     def render(self, n: int) -> np.ndarray:
         if len(self._out) < n:

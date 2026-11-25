@@ -7,8 +7,8 @@ H5 から、物理のイベント(damper_lift / pluck / damper_touch)で仮の�
                                               [--no-plectrum] [--no-tongue] [--view plectrum|overview]
                                               [--mute] [--blocksize 128] [--auto] [--auto-period MS]
                                               [--audio process|thread] [--no-backtouch]
-                                              [--synth waveguide|toy]
-  --synth      waveguide(既定, A1)= 導波管の弦(src/audio/waveguide.py)/ toy = H5 の仮の音(比較用)。
+                                              [--synth waveguide|a1|toy]
+  --synth      waveguide(既定, A2)= 導波管の弦 + うなり(src/audio/waveguide.py)/ a1 = A1 の音(うなりなし)/ toy = H5 の仮の音(比較用)。
   --no-backtouch  休止側のフェルト(バックタッチ)なし = H5 までの状態(休止はジョイントの可動範囲で止める。離したあと少し跳ね返る)。
                   既定は spec/harpsichord/key.yaml の back_felt.enabled。
                   見比べ方: --speed 0.05 --view overview で、離したあとの前端・ジャックの戻りをスローモーションで見る。
@@ -155,7 +155,7 @@ def main() -> None:
     ap.add_argument("--auto-period", type=float, default=None)
     ap.add_argument("--audio", choices=["process", "thread"], default="process")
     ap.add_argument("--no-backtouch", action="store_true")
-    ap.add_argument("--synth", choices=["waveguide", "toy"], default="waveguide")
+    ap.add_argument("--synth", choices=["waveguide", "a1", "toy"], default="waveguide")
     args = ap.parse_args()
     if not args.speed > 0:
         ap.error("--speed は正の数")
