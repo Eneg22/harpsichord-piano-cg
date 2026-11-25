@@ -1,0 +1,60 @@
+"""仕様書(mm・g)→ PyBullet(SI: m, kg, s)への単位変換。変換はこのファイルにだけ置く。
+
+YAML のキー名の末尾が単位を表す(例: length_mm)。spec_to_si() は末尾を見て SI に変換し、
+末尾を取り除いた名前(例: length)で返す。知らない末尾はエラーにする(変換漏れを防ぐため)。
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+GRAVITY_STD = 9.80665  # gf → N の換算に使う標準重力 [m/s^2]
+
+# (末尾, SI での係数)。長い末尾を先に照合する(_g_per_cm3 を _g より先に見るため)。
+_SUFFIXES: list[tuple[str, float]] = [
+    ("_Nmm_s_per_rad", 1e-3),   # N·mm·s/rad → N·m·s/rad
+    ("_mm_per_s2", 1e-3),       # mm/s^2 → m/s^2
+    ("_g_per_cm3", 1e3),        # g/cm^3 → kg/m^3
+    ("_mm", 1e-3),              # mm → m
+    ("_gf", GRAVITY_STD * 1e-3),  # gf → N
+    ("_g", 1e-3),               # g → kg
+    ("_s", 1.0),                # s → s
+]
+
+
+def _convert_key(name: str, value: float) -> tuple[str, float]:
+    for suffix, factor in _SUFFIXES:
+        if name.endswith(suffix):
+            return name[: -len(suffix)], float(value) * factor
+    raise KeyError(f"単位の末尾が分からないキー: {name!r}(units.py の _SUFFIXES に追加する)")
+
+
+def spec_to_si(raw: dict[str, Any], _path: str = "") -> tuple[dict[str, Any], list[str]]:
+    """仕様書の dict を SI に変換する。戻り値は (SI の dict, assumed な項目のパス一覧)。
+
+    {value: x, assumed: bool} の形の項目は数値として扱い、単位変換する。
+    それ以外の dict は再帰的にたどる。bool などの単位なしの値はそのまま返す。
+    """
+    out: dict[str, Any] = {}
+    assumed: list[str] = []
+    for name, v in raw.items():
+        path = f"{_path}.{name}" if _path else name
+        if isinstance(v, dict) and "value" in v:
+            si_name, si_val = _convert_key(name, v["value"])
+            out[si_name] = si_val
+            if v.get("assumed", False):
+                assumed.append(path)
+        elif isinstance(v, dict):
+            sub, sub_assumed = spec_to_si(v, path)
+            out[name] = sub
+            assumed += sub_assumed
+        else:
+            out[name] = v
+    return out, assumed
+
+
+def load_spec(path: str | Path) -> tuple[dict[str, Any], list[str]]:
+    with open(path, encoding="utf-8") as f:
+        return spec_to_si(yaml.safe_load(f))
