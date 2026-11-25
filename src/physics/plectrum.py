@@ -121,13 +121,15 @@ class Episode:
     max_force: float = 0.0     # 法線力の最大 [N]
     max_angle: float = 0.0     # |曲がり角| の最大 [rad]
     max_down_force: float = 0.0  # 爪を下へ押す力(弦から爪への鉛直成分)の最大 [N](上りのときの「重さ」)
+    tg_min: float = math.inf   # 区間中のタングの角度の最小・最大 [rad](タングなしなら 0)
+    tg_max: float = -math.inf
 
 
 @dataclass
 class PlectrumEvent:
-    name: str                  # "pluck"(上りで外れた)/ "pluck_down"(下りで外れた)/ "contact_lost"(外れずに離れた)
-    t: float
-    front_dip: float
+    name: str                  # "pluck"(上りで弦を越えた)/ "pass_down"(下りで弦を越えた)/ "contact_lost"(越えずに離れた)
+    t: float                   # 接触が切れた時刻(越えたと分かるのが後のステップでも、この時刻にする)
+    front_dip: float           # 以下 3 つも接触が切れたときの値
     jack_rise: float
     jack_vel: float
     max_force: float
@@ -135,27 +137,48 @@ class PlectrumEvent:
     max_down_force: float
     t_contact: float           # 触れ始めた時刻
     side: str                  # 触れ始めたときの向き("below" / "above")
+    tg_min: float = 0.0
+    tg_max: float = 0.0
 
 
 class PlectrumMonitor:
-    """毎ステップ update() を呼び、爪と弦の接触の始まり・終わりから pluck を見つける。
+    """毎ステップ update() を呼び、爪と弦の接触の始まり・終わりから pluck / pass_down を見つける。
 
-    接触の終わりで、爪の先端が弦を「通り過ぎた」かを幾何で確かめる:
-      下から当たっていたなら、先端の丸みの中心が弦の中心より上に出ていれば外れた(pluck)。
-      上から当たっていたなら、下に出ていれば外れた(pluck_down)。
-      そうでなければ "contact_lost"(押し切らずに離れた、または はね返った)。
-    なぜ水平距離で見ないか: 離れた最初のステップでは、爪はもうばねで戻り始めていて、先端が弦の下に戻っていることがある
-    (1 ステップ 1 ms に対し、爪の戻りは数 ms)。高さの上下関係は戻っても変わらない。
+    「越えた」の判定: 接触が切れたあと、次に触れる前に、爪の先端(丸みの中心)が弦の中心の高さの反対側へ出たら越えた。
+      下から当たっていた → 先端が弦より上に出たら pluck。上から当たっていた → 下に出たら pass_down。
+      反対側へ出る前に同じ側でまた触れたら "contact_lost"(はね返り。H3 の下りで起きた)。
+    多くの場合、接触が切れたステップですでに反対側にいるので、その場で決まる。
+    H4 の下りでは、タングが逃げて先端が弦の横へ抜けるので、切れた時点ではまだ弦より上にいて、数 ms 後に下へ出る。
+    (水平距離で判定しない理由: 切れた直後に爪がばねで戻り、先端が弦の下に戻ることがある。H3 で確認)
     """
 
     def __init__(self):
         self.episode: Episode | None = None
+        self.pending: PlectrumEvent | None = None  # 接触は切れたが、まだ反対側に出ていない
         self.events: list[PlectrumEvent] = []
 
+    @staticmethod
+    def _crossed(side: str, smp) -> bool:
+        # pl_tip_dz = 弦の中心 − 先端の中心(z)。負 = 先端が弦より上
+        return smp.pl_tip_dz < 0 if side == "below" else smp.pl_tip_dz > 0
+
+    def _emit(self, ev: PlectrumEvent, name: str) -> PlectrumEvent:
+        ev.name = name
+        self.events.append(ev)
+        return ev
+
     def update(self, t: float, smp) -> PlectrumEvent | None:
-        """smp は jack.Sample(爪の項目付き)。この 1 ステップで起きたイベントを返す(なければ None)。"""
+        """smp は jack.Sample(爪の項目付き)。このステップで決まったイベントを返す(なければ None)。"""
         touching = smp.pl_force > 0
         ev = None
+        if self.pending is not None:
+            pe = self.pending
+            if self._crossed(pe.side, smp):
+                self.pending = None
+                ev = self._emit(pe, "pluck" if pe.side == "below" else "pass_down")
+            elif touching:
+                self.pending = None
+                ev = self._emit(pe, "contact_lost")
         if touching and self.episode is None:
             # 法線(爪 → 弦の向き)が上向きなら、弦は爪の上にある = 下から当たった
             self.episode = Episode(t_start=t, side="below" if smp.pl_normal_z > 0 else "above")
@@ -164,22 +187,22 @@ class PlectrumMonitor:
             e.max_force = max(e.max_force, smp.pl_force)
             e.max_angle = max(e.max_angle, abs(smp.pl_angle))
             e.max_down_force = max(e.max_down_force, -smp.pl_fz)
+            tg = getattr(smp, "tg_angle", 0.0)
+            e.tg_min, e.tg_max = min(e.tg_min, tg), max(e.tg_max, tg)
         elif self.episode is not None:
             e, self.episode = self.episode, None
-            # pl_tip_dz = 弦の中心 − 先端の中心(z)。負 = 先端が弦より上
-            passed = smp.pl_tip_dz < 0 if e.side == "below" else smp.pl_tip_dz > 0
-            if passed:
-                name = "pluck" if e.side == "below" else "pluck_down"
+            pe = PlectrumEvent("", t, smp.front_dip, smp.jack_rise, smp.jack_vel, e.max_force, e.max_angle,
+                               e.max_down_force, e.t_start, e.side, e.tg_min, e.tg_max)
+            if self._crossed(e.side, smp):
+                ev = self._emit(pe, "pluck" if e.side == "below" else "pass_down")
             else:
-                name = "contact_lost"
-            ev = PlectrumEvent(name, t, smp.front_dip, smp.jack_rise, smp.jack_vel, e.max_force, e.max_angle,
-                               e.max_down_force, e.t_start, e.side)
-            self.events.append(ev)
+                self.pending = pe
         return ev
 
     def reset(self) -> None:
-        """接触中の区間を捨てる(テストで物体を休止位置に戻したとき)。"""
+        """接触中・判定待ちの区間を捨てる(物体を休止位置に戻したとき)。"""
         self.episode = None
+        self.pending = None
 
     def count(self, name: str) -> int:
         return sum(1 for e in self.events if e.name == name)

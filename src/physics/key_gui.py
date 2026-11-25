@@ -1,14 +1,17 @@
-"""H1/H2/H3 GUI: スペースキーを押している間だけ鍵の前端を押す。H2 からジャック・ダンパー・弦・ジャックレール、
-H3 から爪(青)も表示する。
+"""H1〜H4 GUI: スペースキーを押している間だけ鍵の前端を押す。H2 からジャック・ダンパー・弦・ジャックレール、
+H3 から爪(青)、H4 からタング(黄。ジャックの中にあるので、タングありのときはジャックを半透明にする)も表示する。
 
 実行:  .venv/bin/python -m src.physics.key_gui [--dt 0.001] [--seconds N] [--input latched|legacy]
                                               [--display fast|legacy] [--wait spin|sleep] [--panel] [--log]
-                                              [--no-plectrum] [--view plectrum|overview]
+                                              [--no-plectrum] [--no-tongue] [--view plectrum|overview]
+  --no-tongue    タングなし(H3 と同じ構成。下りで爪が弦に引っかかる)。既定は spec/harpsichord/tongue.yaml の enabled。
   --no-plectrum  爪なし(H2 と同じ構成)。既定は spec/harpsichord/plectrum.yaml の enabled に従う。
   --view     plectrum = 爪と弦の拡大(弦の向き x から見る。爪の曲がりが見える)/ overview = 鍵全体(H2 までの視点)。
              既定は爪ありなら plectrum、爪なしなら overview。マウスで視点は変えられる。
   --dt       タイムステップの上書き(省略時は仕様書の値)
   --seconds  実時間で N 秒たったら自動終了(動作確認用)。省略時はウィンドウを閉じるまで動く。
+  --speed    実時間に対する進み方の倍率(既定 1.0)。0.1 なら 10 倍のスローモーション(観察用)。
+             物理の 1 ステップ(dt)は変えず、ステップの間の待ち時間だけを延ばす(結果は等速のときと同じ)。
   --input    latched(既定)= 押した/離したの通知で状態を自分で持つ。legacy = 修正前(KEY_IS_DOWN を毎回見る)
   --display  fast(既定)= GUI への描画命令をループ内で出さない。legacy = 修正前(文字と線を 1/30 s ごとに描き直す)
   --wait     spin(既定)= 2 ms 未満の待ちは時刻を見ながら待つ。sleep = 修正前(毎回 time.sleep)
@@ -16,7 +19,8 @@ H3 から爪(青)も表示する。
   --log      毎ループの入力・力・角度・時刻を tests/output/key_gui_input_log.csv に記録(遅れの切り分け用)
 画面: 赤線 = 支点の軸(y 方向)、緑の棒 = 押している間だけ前端の上に出る(力の向き)。
 ターミナル: 押す力・角度・前端の沈み量・ジャックの上昇・ダンパーの状態(touch = 弦に触れている / LIFT = 離れている)・
-            爪の曲がり角(+ = 先端が下)と弦との接触・pluck の回数(上り / 下り)・
+            タングの角度(+ = 逃げる向き)・爪の曲がり角(+ = 先端が下)・爪と弦の接触(string CONTACT / ------)・
+            pluck の回数(上り)と下りの通過の回数・
             1 ステップあたりの計算時間・実時間からの遅れを 1 行で更新表示。
             爪の検出(pluck)は毎ステップ行う(1 ms の瞬間を取りこぼさないため)。表示の更新は 10 Hz のまま。
 操作: スペース = 押す、↑↓ = 押す力を 10 gf ずつ変える(10〜200 gf)。--panel のときはスライダーでも変えられる。
@@ -114,20 +118,28 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dt", type=float, default=None)
     ap.add_argument("--seconds", type=float, default=None)
+    ap.add_argument("--speed", type=float, default=1.0)
     ap.add_argument("--input", choices=["latched", "legacy"], default="latched")
     ap.add_argument("--display", choices=["fast", "legacy"], default="fast")
     ap.add_argument("--wait", choices=["spin", "sleep"], default="spin")
     ap.add_argument("--panel", action="store_true")
     ap.add_argument("--log", action="store_true")
     ap.add_argument("--no-plectrum", action="store_true")
+    ap.add_argument("--no-tongue", action="store_true")
     ap.add_argument("--view", choices=["plectrum", "overview"], default=None)
     args = ap.parse_args()
+    if not args.speed > 0:
+        ap.error("--speed は正の数")
 
     cid = p.connect(p.GUI)
     # 描画中の再構築を止めて生成を速くする。
     p.configureDebugVisualizer(p.COV_ENABLE_RENDERING, 0)
     # 鍵 + ジャック + ダンパー + 弦 + レール(H2)+ 爪(H3)
-    asm, inp, _ = build(cid, time_step=args.dt, plectrum=False if args.no_plectrum else None)
+    asm, inp, _ = build(cid, time_step=args.dt, plectrum=False if args.no_plectrum else None,
+                        tongue=False if args.no_tongue else None)
+    if asm.tp is not None:
+        # タングはジャックの溝の中にあって見えないので、ジャックを半透明にする(生成時の 1 回だけ。ループ内では色を変えない)
+        p.changeVisualShape(asm.jack, 0, rgbaColor=[0.75, 0.55, 0.35, 0.35])
     asm.settle(0.3)  # 画面を出す前に休止位置へ落ち着かせる(ジャックの高さの基準を決める)
     key, sim = asm.key, asm.sim
     p.configureDebugVisualizer(p.COV_ENABLE_RENDERING, 1)
@@ -178,7 +190,9 @@ def main() -> None:
     latch = KeyLatch(SPACE)
     mon = PlectrumMonitor() if asm.pp is not None else None
     pl_angle = 0.0
+    tg_angle = 0.0
     pl_touch = False
+    pl_touch_seen = False  # 前の表示から今までに 1 ステップでも触れたか(接触は数 ms なので、10 Hz の表示で取りこぼさないため)
     log_rows: list[tuple] = []
     while p.isConnected(cid):
         t_loop = time.perf_counter()
@@ -219,6 +233,8 @@ def main() -> None:
                                      jack_vel=jv)
             mon.update(n * dt, smp_pl)
             pl_angle, pl_touch = pf["pl_angle"], pf["pl_force"] > 0
+            pl_touch_seen = pl_touch_seen or pl_touch
+            tg_angle = pf.get("tg_angle", 0.0)
 
         t_disp = time.perf_counter()
         if args.display == "fast":
@@ -234,12 +250,15 @@ def main() -> None:
                 now, cpu_now = time.perf_counter(), time.process_time()
                 cpu_recent = (cpu_now - cpu_mark[1]) / (now - cpu_mark[0]) * 100
                 cpu_mark = (now, cpu_now)
-                behind = (now - t_start) - n * dt
+                behind = (now - t_start) - n * dt / args.speed  # 正なら(倍率を考えた)目標の時刻に遅れている
                 smp = asm.sample()  # 接触の問い合わせも 10 Hz のときだけ(GUI の描画待ちに当たる回数を増やさない)
                 damper = "touch" if smp.ds_contact else "LIFT "
                 if mon is not None:
-                    pl = (f"plectrum {math.degrees(pl_angle):+5.1f} deg {'touch' if pl_touch else 'free '} "
-                          f"pluck {mon.count('pluck')} (down {mon.count('pluck_down')}) | ")
+                    tg = f"tongue {math.degrees(tg_angle):+5.2f} deg  " if asm.tp is not None else ""
+                    contact = "string CONTACT" if pl_touch_seen else "string ------"
+                    pl_touch_seen = pl_touch  # 次の表示までの区間を、今触れているかから始める
+                    pl = (f"{tg}plectrum {math.degrees(pl_angle):+5.1f} deg {contact} "
+                          f"pluck {mon.count('pluck')} pass_down {mon.count('pass_down')} | ")
                 else:
                     pl = ""
                 print(f"\rforce {force_gf:3.0f} gf | angle {math.degrees(ang):+.3f} deg  dip {key.front_dip() * 1e3:+.2f} mm  "
@@ -269,9 +288,9 @@ def main() -> None:
         # 実時間に合わせる(シミュレーション時刻が壁時計より進んでいたら待つ)
         t_wait = time.perf_counter()
         if args.wait == "spin":
-            wait_until(t_start + n * dt)
+            wait_until(t_start + n * dt / args.speed)  # スローモーションでは待ち時間を 1/speed 倍にする
         else:
-            lag = n * dt - (t_wait - t_start)  # 修正前: 短くても time.sleep する
+            lag = n * dt / args.speed - (t_wait - t_start)  # 修正前: 短くても time.sleep する
             if lag > 0:
                 time.sleep(lag)
         wait_us = (time.perf_counter() - t_wait) * 1e6
@@ -288,7 +307,7 @@ def main() -> None:
     print()
     tag = f"{args.input}_{args.display}_{args.wait}" + ("_panel" if args.panel else "")
     summary = report_step_times(np.array(step_times), dt)
-    summary += f"\nwall {wall:.2f} s, sim {n * dt:.2f} s, CPU {cpu_pct:.0f}% of one core (process total, incl. GUI thread)"
+    summary += f"\nwall {wall:.2f} s, sim {n * dt:.2f} s (speed x{args.speed:g}), CPU {cpu_pct:.0f}% of one core (process total, incl. GUI thread)"
     print(summary.splitlines()[-1])
     out = PROJECT_ROOT / "tests" / "output"
     out.mkdir(parents=True, exist_ok=True)

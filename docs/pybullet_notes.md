@@ -93,3 +93,11 @@ H1 の GUI で「スペースを押してから鍵が動くまで 0.2〜0.3 秒�
   `changeDynamics(localInertiaDiagonal=...)` で大きくした(κ·dt²/I = 0.25、固有振動 約 80 Hz)。質量は実物のまま。
   代償: 触れた瞬間に衝撃の山(接触力 約 0.15 N)が出る、外れた後の戻りが実物より遅い。
 - 同じ multibody の兄弟リンク(ダンパーと爪)は衝突する。`setCollisionFilterPair(body, body, linkA, linkB, 0)` で外せる。
+
+## 9. タング(H4)で分かったこと
+- `createMultiBody` の linkMasses / linkCollisionShapeIndices / linkVisualShapeIndices / linkPositions … は **すべて同じリンクの順** に
+  並べる。形状だけ先に足すと、1 つずれたリンクに付く(H4 で、爪のカプセルがタングに付き、爪は衝突形状なしになって弦をすり抜けた。
+  エラーは出ない)。確かめるには `getCollisionShapeData(body, link)` で各リンクの形状の種類を見る。
+- 衝突形状のないリンク(`-1`。タング)の子のリンク(爪)も、普通に衝突する(上の取り違えを直したあとで確認)。
+- 孫のリンク(ジャック → タング → 爪)は親子ではないので、ジャック本体と爪は衝突する。`setCollisionFilterPair` で外した。
+- `ER_TINY_RENDERER`(DIRECT で使う画像出力)は半透明(rgba の α)を描かない。GUI(OpenGL)での見え方は別に確かめる。

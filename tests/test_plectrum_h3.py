@@ -4,7 +4,7 @@ pytest:      .venv/bin/python -m pytest tests/test_plectrum_h3.py -s
 単体実行:    .venv/bin/python tests/test_plectrum_h3.py        (数値の要約を表示)
 出力(tests/output/):
   plectrum_h3_steps.csv    … 毎ステップの値(前端の沈み、ジャックの高さ・速さ、爪の曲がり角、爪と弦の接触の有無と力、
-                              damper_lift / damper_touch / pluck / pluck_down / contact_lost)
+                              damper_lift / damper_touch / pluck / pass_down / contact_lost)
   plectrum_h3_events.csv   … イベントの一覧(時刻、前端の沈み、ジャックの速さ、直前の接触力の最大、爪の最大の曲がり角 など)
   plectrum_h3_down.csv     … 1 打鍵ごとの下りの挙動(上から当たって弾いたか、引っかかったか、引っかかった位置)
   plectrum_h3_force.csv    … 押す力 ×1, ×2, ×4 の比較表
@@ -46,7 +46,7 @@ RAMP_S, RAMP_MAX_GF = 3.0, 60.0  # ゆっくり押す(準静的な「重さ」�
 COLUMNS = ["t_s", "cycle", "front_force_N", "front_dip_mm", "jack_rise_mm", "jack_vel_mm_s",
            "plectrum_angle_deg", "plectrum_contact", "plectrum_force_N", "plectrum_fz_N", "plectrum_normal_z",
            "tip_dy_mm", "tip_dz_mm", "damper_contact", "key_jack_contact",
-           "damper_lift", "damper_touch", "pluck", "pluck_down", "contact_lost"]
+           "damper_lift", "damper_touch", "pluck", "pass_down", "contact_lost"]
 EV_COLUMNS = ["cycle", "event", "phase", "side", "t_s", "t_in_cycle_s", "front_dip_mm", "jack_rise_mm", "jack_vel_mm_s",
               "max_contact_force_N", "max_plectrum_angle_deg", "max_down_force_N", "front_weight_gf", "t_contact_s"]
 
@@ -91,7 +91,7 @@ class Run:
 def run_cycles(n_cycles: int = N_CYCLES, force_factor: float = 1.0, reset_on_stuck: bool = True) -> Run:
     cid = p.connect(p.DIRECT)
     try:
-        asm, inp, _ = build(cid, plectrum=True)
+        asm, inp, _ = build(cid, plectrum=True, tongue=False)
         asm.settle(SETTLE_S)
         dt = asm.sim.time_step
         lever = asm.jack_x / asm.kp.pivot_from_front
@@ -114,7 +114,7 @@ def run_cycles(n_cycles: int = N_CYCLES, force_factor: float = 1.0, reset_on_stu
                 lift = touching and not smp.ds_contact
                 touch = (not touching) and smp.ds_contact
                 touching = smp.ds_contact
-                flags = {"damper_lift": int(lift), "damper_touch": int(touch), "pluck": 0, "pluck_down": 0,
+                flags = {"damper_lift": int(lift), "damper_touch": int(touch), "pluck": 0, "pass_down": 0,
                          "contact_lost": 0}
                 for name in ("damper_lift", "damper_touch"):
                     if flags[name]:
@@ -124,8 +124,8 @@ def run_cycles(n_cycles: int = N_CYCLES, force_factor: float = 1.0, reset_on_stu
                 pe = mon.update(t, smp)
                 if pe is not None:
                     flags[pe.name] = 1
-                    events.append(dict(cycle=c, event=pe.name, phase=phase, side=pe.side, t_s=t,
-                                       t_in_cycle_s=t - c * spc * dt, front_dip_mm=pe.front_dip * 1e3,
+                    events.append(dict(cycle=c, event=pe.name, phase=phase, side=pe.side, t_s=pe.t,
+                                       t_in_cycle_s=pe.t - c * spc * dt, front_dip_mm=pe.front_dip * 1e3,
                                        jack_rise_mm=pe.jack_rise * 1e3, jack_vel_mm_s=pe.jack_vel * 1e3,
                                        max_contact_force_N=pe.max_force,
                                        max_plectrum_angle_deg=math.degrees(pe.max_angle),
@@ -144,7 +144,7 @@ def run_cycles(n_cycles: int = N_CYCLES, force_factor: float = 1.0, reset_on_stu
                              jack_rise_mm=smp.jack_rise * 1e3, plectrum_angle_deg=math.degrees(smp.pl_angle),
                              plectrum_contact=int(smp.pl_contact), plectrum_force_N=smp.pl_force,
                              key_jack_contact=int(smp.kj_contact),
-                             n_pluck_down=len([e for e in events if e["cycle"] == c and e["event"] == "pluck_down"]),
+                             n_pass_down=len([e for e in events if e["cycle"] == c and e["event"] == "pass_down"]),
                              n_contact_from_above=len([e for e in events if e["cycle"] == c and e.get("side") == "above"])
                              + int(mon.episode is not None and mon.episode.side == "above"),
                              reset=int(stuck and reset_on_stuck)))
@@ -172,7 +172,7 @@ def slow_ramp() -> dict:
     """前端の力を 0 → RAMP_MAX_GF に RAMP_S 秒かけて上げ、pluck した瞬間の力 = 準静的な「弾くときの重さ」を測る。"""
     cid = p.connect(p.DIRECT)
     try:
-        asm, _, _ = build(cid, plectrum=True)
+        asm, _, _ = build(cid, plectrum=True, tongue=False)
         asm.settle(SETTLE_S)
         dt = asm.sim.time_step
         mon = PlectrumMonitor()
@@ -227,8 +227,8 @@ def down_summary(r: Run) -> dict:
     d = r.down
     plucks = [len(r.ev("pluck", i)) for i in range(len(d))]
     stuck = [x for x in d if x["stuck"]]
-    return dict(n=len(d), n_stuck=len(stuck), plucks_per_cycle=plucks, n_pluck_down=sum(x["n_pluck_down"] for x in d),
-                n_cycles_pluck_down=sum(1 for x in d if x["n_pluck_down"] > 0),
+    return dict(n=len(d), n_stuck=len(stuck), plucks_per_cycle=plucks, n_pass_down=sum(x["n_pass_down"] for x in d),
+                n_cycles_pass_down=sum(1 for x in d if x["n_pass_down"] > 0),
                 n_contact_from_above=sum(x["n_contact_from_above"] for x in d),
                 stuck_dip=[x["front_dip_mm"] for x in stuck], stuck_rise=[x["jack_rise_mm"] for x in stuck],
                 stuck_angle=[x["plectrum_angle_deg"] for x in stuck],
@@ -240,7 +240,7 @@ def save_steps(r: Run) -> Path:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     path = OUT_DIR / "plectrum_h3_steps.csv"
     ints = {"cycle", "plectrum_contact", "damper_contact", "key_jack_contact", "damper_lift", "damper_touch",
-            "pluck", "pluck_down", "contact_lost"}
+            "pluck", "pass_down", "contact_lost"}
     with open(path, "w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(COLUMNS)
@@ -382,15 +382,15 @@ def summary(r: Run, a: dict, d: dict, d_nr: dict, table: list[dict], ramp: dict)
         f"front weight (dyn): max {np.nanmax(a['front_weight']):.1f} gf (incl. static key weight {r.static_gf:.1f} gf)",
         f"front weight (slow ramp): pluck at {ramp['force_at_pluck_gf']:.1f} gf, dip {ramp['dip_at_pluck_mm']:.2f} mm",
         f"up episodes/cycle : {np.bincount(a['n_up_episodes'].astype(int)).tolist()}, lost before pluck {int(a['n_up_lost'].sum())}",
-        f"down (reset)      : stuck {d['n_stuck']}/{d['n']}, pluck_down {d['n_pluck_down']} "
-        f"(in {d['n_cycles_pluck_down']} cycles), contacts from above {d['n_contact_from_above']}",
+        f"down (reset)      : stuck {d['n_stuck']}/{d['n']}, pass_down {d['n_pass_down']} "
+        f"(in {d['n_cycles_pass_down']} cycles), contacts from above {d['n_contact_from_above']}",
     ]
     if d["n_stuck"]:
         lines.append(f"  stuck position  : front dip {min(d['stuck_dip']):.2f}..{max(d['stuck_dip']):.2f} mm, "
                      f"jack rise {min(d['stuck_rise']):.2f}..{max(d['stuck_rise']):.2f} mm, "
                      f"bend {min(d['stuck_angle']):.1f}..{max(d['stuck_angle']):.1f} deg, "
                      f"key-jack contact {sum(d['stuck_kj'])}/{d['n_stuck']}")
-    lines.append(f"down (no reset, {d_nr['n']} cycles): stuck {d_nr['n_stuck']}, pluck_down {d_nr['n_pluck_down']}, "
+    lines.append(f"down (no reset, {d_nr['n']} cycles): stuck {d_nr['n_stuck']}, pass_down {d_nr['n_pass_down']}, "
                  f"up plucks per cycle {d_nr['plucks_per_cycle']}")
     lines.append("force table (factor: n_pluck, dip mean [min..max] mm, jack speed mm/s, max angle, front weight gf, stuck):")
     for x in table:

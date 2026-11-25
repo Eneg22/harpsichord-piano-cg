@@ -7,6 +7,8 @@
              ※ 固定ジョイントの子リンクは、この PyBullet では接触が解かれない(すり抜ける)ため使わない
              link 2 = 爪(H3。設定で有無を切り替え)。ジャックに回転ジョイント(軸 = 弦と平行な x)でつなぎ、
              ねじりばねのトルクを毎ステップ自分で与える(plectrum.py / spec/harpsichord/plectrum.yaml)
+             H4 でタングありのとき: link 2 = タング(ジャックに回転ジョイント、軸 x)、link 3 = 爪(タングに回転ジョイント)。
+             ジャック → タング → 爪 の連なり。タングの戻りばねと止めも毎ステップ自分で与える(tongue.py)
   弦       … 質量 0 の細いカプセル(動かない)
   レール   … 下面のフェルト(ばね + 減衰を自分で計算)+ その上の質量 0 の箱(硬い予備のストッパー)
 
@@ -24,6 +26,7 @@ import pybullet as p
 
 from .key import PROJECT_ROOT, HarpsichordKey, InputParams, KeyParams, SimParams, load_params
 from .plectrum import PlectrumParams, load_plectrum_params
+from .tongue import TongueParams, load_tongue_params
 from .units import load_spec
 
 JACK_SPEC = PROJECT_ROOT / "spec" / "harpsichord" / "jack.yaml"
@@ -31,7 +34,9 @@ STRING_SPEC = PROJECT_ROOT / "spec" / "harpsichord" / "string.yaml"
 
 JACK_LINK = 0    # ジャック本体のリンク番号(= 直動ジョイント番号)
 DAMPER_LINK = 1  # ダンパーのリンク番号
-PLECTRUM_LINK = 2  # 爪のリンク番号(爪ありのときだけ存在する)
+PLECTRUM_LINK = 2  # 爪のリンク番号(タングなしのとき。タングありでは TONGUE_LINK の次)
+TONGUE_LINK = 2    # タングのリンク番号(タングありのときだけ存在する)
+TONGUE_RGBA = [1.0, 0.75, 0.0, 1]   # タングの色(黄。docs/parts_colors.md)
 PLECTRUM_RGBA = [0.1, 0.45, 1.0, 1]  # 爪の色(青。ほかの部品は木・赤・緑・銀で、青は使っていない。docs/parts_colors.md)
 FORCE_EPS = 1e-7  # [N] これより大きい法線力があれば「触れている」とみなす(接触点が残っていても力 0 なら離れている)
 
@@ -125,6 +130,10 @@ class Sample:
     pl_normal_z: float = 0.0  # 接触の法線(爪 → 弦の向き)の鉛直成分(法線力で重み付けした平均)。正 = 弦が上
     pl_tip_dy: float = 0.0    # 弦の中心 − 爪の先端の丸みの中心(y)[m]。r_弦 + r_爪 以上なら先端は弦の横を抜けている
     pl_tip_dz: float = 0.0    # 弦の中心 − 爪の先端の丸みの中心(z)[m]
+    # --- タング(H4)。タングなしのときは 0 のまま
+    tg_angle: float = 0.0     # タングの角度 [rad](正 = 逃げる向き。0 = 止めに触れ始める角度)
+    tg_omega: float = 0.0
+    tg_stop_torque: float = 0.0  # 止めが押し返しているトルク [N·m](直前のステップで与えた値)
 
     @property
     def kj_contact(self) -> bool:
@@ -151,10 +160,14 @@ class KeyJackAssembly:
     """鍵 1 本 + ジャック + 弦 + レール。毎ステップ set_front_force() → step() → sample()。"""
 
     def __init__(self, kp: KeyParams, sim: SimParams, jp: JackParams, client: int,
-                 pp: PlectrumParams | None = None):
-        """pp: 爪のパラメータ。None なら爪なし(H2 と同じ構成)。"""
+                 pp: PlectrumParams | None = None, tp: TongueParams | None = None):
+        """pp: 爪のパラメータ。None なら爪なし(H2 と同じ構成)。
+        tp: タングのパラメータ。None ならタングなし(爪はジャックに直接つく。H3 と同じ構成)。爪なしならタングも付けない。"""
         self.kp, self.sim, self.jp, self.cid = kp, sim, jp, client
         self.pp = pp
+        self.tp = tp if pp is not None else None
+        self.pl_link = TONGUE_LINK + 1 if self.tp is not None else PLECTRUM_LINK
+        self.tg_stop_torque = 0.0
         g = abs(sim.gravity)
         self.jack_x = kp.tail_x - jp.from_key_tail  # 支点からジャック中心までの距離(てこの後ろ側の腕)
         # ジャックの重さが鍵を戻す向きに効く(接触で伝わる)。事前チェックにだけ渡す。
@@ -267,17 +280,48 @@ class KeyJackAssembly:
             # 根元側の半球はジャックの中に入るが、親子のリンクどうしは衝突しない(Bullet multibody の既定)。
             lp = pp.capsule_length
             orn = p.getQuaternionFromEuler([math.pi / 2, 0, 0])
-            cols.append(p.createCollisionShape(p.GEOM_CAPSULE, radius=pp.rc, height=lp,
-                                               collisionFramePosition=[0, lp / 2, 0],
-                                               collisionFrameOrientation=orn, physicsClientId=cid))
-            viss.append(p.createVisualShape(p.GEOM_CAPSULE, radius=pp.rc, length=lp,
-                                            visualFramePosition=[0, lp / 2, 0], visualFrameOrientation=orn,
-                                            rgbaColor=PLECTRUM_RGBA, physicsClientId=cid))
+            pl_col = p.createCollisionShape(p.GEOM_CAPSULE, radius=pp.rc, height=lp,
+                                            collisionFramePosition=[0, lp / 2, 0],
+                                            collisionFrameOrientation=orn, physicsClientId=cid)
+            pl_vis = p.createVisualShape(p.GEOM_CAPSULE, radius=pp.rc, length=lp,
+                                         visualFramePosition=[0, lp / 2, 0], visualFrameOrientation=orn,
+                                         rgbaColor=PLECTRUM_RGBA, physicsClientId=cid)
+            tp = self.tp
+            if tp is not None:
+                # タング: 回転軸(ピン)は爪の根元より h 下、y = pivot_y(ジャックの中で、弦から離れた側)。
+                # 見た目の箱: y はジャックの厚み全体、z は下端(軸の下 bottom_below_pivot)から height。
+                cy = 0.0 - tp.pivot_y                 # 箱の中心(y = ジャックの中心)の、回転軸からのずれ
+                cz = tp.height / 2 - tp.bottom_below_pivot
+                th = [tp.width / 2, tp.depth / 2, tp.height / 2]
+                tvis = p.createVisualShape(p.GEOM_BOX, halfExtents=th, visualFramePosition=[0, cy, cz],
+                                           rgbaColor=TONGUE_RGBA, physicsClientId=cid)
+                # 衝突形状は持たない(ジャックの溝の中にあり、何にも当たらない想定。当たるのは爪だけ)。
+                self.tg_pivot_rel = [pp.root_x, tp.pivot_y, self.pl_root_rel[2] - tp.pivot_below_plectrum]
+                masses[0] -= tp.mass
+                masses.append(tp.mass)
+                cols.append(-1)
+                viss.append(tvis)
+                positions.append(self.tg_pivot_rel)   # リンク座標の原点 = 回転軸
+                inertial.append([0, cy, cz])
+                parents.append(JACK_LINK + 1)         # 親 = ジャック本体
+                jtypes.append(p.JOINT_REVOLUTE)
+                # 軸 +x: 右手系で「上(+z)が −y へ倒れる」回転が正 = 逃げる向き(爪の先が持ち上がって引っ込む)
+                axes.append([1, 0, 0])
+                # 爪の取り付け位置 = 回転軸から見た爪の根元(y: ジャックの面まで、z: h 上)
+                self.pl_mount_rel = [0.0, jp.thickness / 2 - tp.pivot_y, tp.pivot_below_plectrum]
+            # 各リストは「リンクの順」にそろえる(タングあり: …, タング, 爪)。形状だけ先に足すと順番がずれる
+            cols.append(pl_col)
+            viss.append(pl_vis)
             masses[0] -= pp.mass
             masses.append(pp.mass)
-            positions.append(self.pl_root_rel)        # リンク座標の原点 = ヒンジ(根元)
-            inertial.append([0, lp / 2, 0])
-            parents.append(JACK_LINK + 1)             # 親 = ジャック本体
+            if tp is not None:
+                positions.append(self.pl_mount_rel)   # 親 = タング(リンク座標 = 回転軸)から見た根元
+                inertial.append([0, lp / 2, 0])
+                parents.append(TONGUE_LINK + 1)       # 親 = タング
+            else:
+                positions.append(self.pl_root_rel)    # リンク座標の原点 = ヒンジ(根元)
+                inertial.append([0, lp / 2, 0])
+                parents.append(JACK_LINK + 1)         # 親 = ジャック本体
             jtypes.append(p.JOINT_REVOLUTE)
             # 軸を −x にすると、右手系で「先端(+y)が下がる」回転が正の角度になる
             axes.append([-1, 0, 0])
@@ -295,12 +339,22 @@ class KeyJackAssembly:
         if pp is not None:
             # 慣性モーメントを数値安定のための値にする(plectrum.yaml の inertia_ratio のコメント)。
             # 回るのは x 軸まわりだけなので 3 成分とも同じ値でよい。質量は実物のまま。
-            p.changeDynamics(body, PLECTRUM_LINK, localInertiaDiagonal=[pp.sim_inertia] * 3,
+            pl = self.pl_link
+            p.changeDynamics(body, pl, localInertiaDiagonal=[pp.sim_inertia] * 3,
                              jointLowerLimit=-pp.joint_limit, jointUpperLimit=pp.joint_limit, physicsClientId=cid)
-            p.setJointMotorControl2(body, PLECTRUM_LINK, p.VELOCITY_CONTROL, force=0, physicsClientId=cid)
+            p.setJointMotorControl2(body, pl, p.VELOCITY_CONTROL, force=0, physicsClientId=cid)
             # 爪とダンパー(同じ multibody の兄弟リンク)は当てない。下りで爪が上に曲がるとダンパーの下面に届くことがあるが、
             # 実物では爪とダンパーは弦の向き(x)にずれて付いていて当たらない(と仮定。モデルでは同じ x に置いている)。
-            p.setCollisionFilterPair(body, body, DAMPER_LINK, PLECTRUM_LINK, 0, physicsClientId=cid)
+            p.setCollisionFilterPair(body, body, DAMPER_LINK, pl, 0, physicsClientId=cid)
+            if self.tp is not None:
+                tp = self.tp
+                # 慣性はタングの止めのばねの安定から決める(tongue.yaml の inertia_ratio)。質量は仕様の値のまま
+                p.changeDynamics(body, TONGUE_LINK, localInertiaDiagonal=[tp.sim_inertia] * 3,
+                                 jointLowerLimit=-tp.stop_backup, jointUpperLimit=tp.escape_max, physicsClientId=cid)
+                p.setJointMotorControl2(body, TONGUE_LINK, p.VELOCITY_CONTROL, force=0, physicsClientId=cid)
+                # 爪はタングの子なので、ジャック本体とは親子でなくなり衝突するようになる(根元の半球がジャックの中にある)。
+                # 実物では爪はタングの穴を通ってジャックの面から出るので、ジャックとは当たらない。外す。
+                p.setCollisionFilterPair(body, body, JACK_LINK, pl, 0, physicsClientId=cid)
         p.changeDynamics(body, JACK_LINK, jointLowerLimit=jp.joint_lower, jointUpperLimit=jp.joint_upper,
                          physicsClientId=cid)
         # 布の縮みの可動範囲: 0(縮んでいない)〜 felt_travel(押し上げられる向きが正)。
@@ -358,7 +412,7 @@ class KeyJackAssembly:
                          physicsClientId=cid)
         if self.pp is not None:
             # 実効の摩擦 = 爪の係数 × 弦の係数(積の規則)なので、爪の係数 = 実効値 / 弦の係数。反発は積なので 0 のまま 0。
-            p.changeDynamics(self.jack, PLECTRUM_LINK, restitution=self.pp.restitution,
+            p.changeDynamics(self.jack, self.pl_link, restitution=self.pp.restitution,
                              lateralFriction=self.pp.friction / jp.ds_friction, physicsClientId=cid)
         # 鍵とダンパー、ジャック本体と弦、などの不要な組み合わせは位置関係で当たらない(当たったら異常として見える)。
 
@@ -402,9 +456,14 @@ class KeyJackAssembly:
                                 force=-self.rail_felt_force - self.jp.guide_damping * v, physicsClientId=cid)
         if self.pp is not None:
             # 爪のねじりばね + 減衰 τ = −κ·φ − c·ω(上下どちらに曲がっても戻す向き)。反作用はジャックが受ける。
-            phi, om, _, _ = p.getJointState(self.jack, PLECTRUM_LINK, physicsClientId=cid)
-            p.setJointMotorControl2(self.jack, PLECTRUM_LINK, p.TORQUE_CONTROL,
+            phi, om, _, _ = p.getJointState(self.jack, self.pl_link, physicsClientId=cid)
+            p.setJointMotorControl2(self.jack, self.pl_link, p.TORQUE_CONTROL,
                                     force=-self.pp.torsion_stiffness * phi - self.pp.damping * om, physicsClientId=cid)
+        if self.tp is not None:
+            # タングの戻りばね(予圧つき)+ 片側だけの止め(ばね + 減衰)。反作用はジャックが受ける。
+            psi, om_t, _, _ = p.getJointState(self.jack, TONGUE_LINK, physicsClientId=cid)
+            tau, self.tg_stop_torque = self.tp.torque(psi, om_t)
+            p.setJointMotorControl2(self.jack, TONGUE_LINK, p.TORQUE_CONTROL, force=tau, physicsClientId=cid)
         p.stepSimulation(physicsClientId=cid)
 
     def settle(self, seconds: float = 0.3) -> None:
@@ -417,6 +476,10 @@ class KeyJackAssembly:
         self.key.front_rest_z = self.key.front_point_world()[2]
         self.rest_state = {"key": self.rest_angle_settled, "jack": self.jack_state()[0],
                            "damper": p.getJointState(self.jack, DAMPER_LINK, physicsClientId=self.cid)[0]}
+        if self.pp is not None:
+            self.rest_state["plectrum"] = p.getJointState(self.jack, self.pl_link, physicsClientId=self.cid)[0]
+        if self.tp is not None:
+            self.rest_state["tongue"] = p.getJointState(self.jack, TONGUE_LINK, physicsClientId=self.cid)[0]
 
     def reset_to_rest(self) -> None:
         """各関節を settle() 後の休止位置・速度 0 に戻す(テスト用: ジャックが弦に引っかかったサイクルの後、次の打鍵を休止から始めるため)。"""
@@ -425,7 +488,10 @@ class KeyJackAssembly:
         p.resetJointState(self.jack, JACK_LINK, self.rest_state["jack"], 0.0, physicsClientId=cid)
         p.resetJointState(self.jack, DAMPER_LINK, self.rest_state["damper"], 0.0, physicsClientId=cid)
         if self.pp is not None:
-            p.resetJointState(self.jack, PLECTRUM_LINK, 0.0, 0.0, physicsClientId=cid)
+            p.resetJointState(self.jack, self.pl_link, self.rest_state.get("plectrum", 0.0), 0.0, physicsClientId=cid)
+        if self.tp is not None:
+            p.resetJointState(self.jack, TONGUE_LINK, self.rest_state.get("tongue", self.tp.rest_angle), 0.0,
+                              physicsClientId=cid)
 
     # ------------------------------------------------------------------ 測る
     def jack_state(self) -> tuple[float, float]:
@@ -443,21 +509,25 @@ class KeyJackAssembly:
     def plectrum_fields(self) -> dict[str, float]:
         """爪の曲がり角・接触力・先端の位置(Sample の pl_* 項目)。"""
         cid = self.cid
-        phi, om, _, _ = p.getJointState(self.jack, PLECTRUM_LINK, physicsClientId=cid)
+        phi, om, _, _ = p.getJointState(self.jack, self.pl_link, physicsClientId=cid)
         fn_sum = fz = nz_w = 0.0
         # A = 弦、B = 爪。contactNormalOnB [7] は B → A(爪 → 弦)の向き。法線力 [9] は B を −n の向きに押す。
         # 摩擦 [10],[12] と向き [11],[13] は逆で、B に +dir·f がかかる(H3 で、準静的に押したときのジャックの力の釣り合い
         # 「鍵 → ジャック − ジャックの重さ」と比べて確認。−dir·f だと釣り合わない)。
-        for pt in p.getContactPoints(self.string, self.jack, -1, PLECTRUM_LINK, physicsClientId=cid):
+        for pt in p.getContactPoints(self.string, self.jack, -1, self.pl_link, physicsClientId=cid):
             fn, n = pt[9], pt[7]
             fn_sum += fn
             nz_w += fn * n[2]
             fz += -fn * n[2] + pt[10] * pt[11][2] + pt[12] * pt[13][2]
-        st = p.getLinkState(self.jack, PLECTRUM_LINK, computeForwardKinematics=1, physicsClientId=cid)
+        st = p.getLinkState(self.jack, self.pl_link, computeForwardKinematics=1, physicsClientId=cid)
         tip, _ = p.multiplyTransforms(st[4], st[5], [0, self.pp.capsule_length, 0], [0, 0, 0, 1])
-        return dict(pl_angle=phi, pl_omega=om, pl_force=fn_sum, pl_fz=fz,
-                    pl_normal_z=nz_w / fn_sum if fn_sum > 0 else 0.0,
-                    pl_tip_dy=self.string_y_world - tip[1], pl_tip_dz=self.string_z - tip[2])
+        out = dict(pl_angle=phi, pl_omega=om, pl_force=fn_sum, pl_fz=fz,
+                   pl_normal_z=nz_w / fn_sum if fn_sum > 0 else 0.0,
+                   pl_tip_dy=self.string_y_world - tip[1], pl_tip_dz=self.string_z - tip[2])
+        if self.tp is not None:
+            psi, om_t, _, _ = p.getJointState(self.jack, TONGUE_LINK, physicsClientId=cid)
+            out.update(tg_angle=psi, tg_omega=om_t, tg_stop_torque=self.tg_stop_torque)
+        return out
 
     def sample(self) -> Sample:
         ang, om = self.key.joint_state()
@@ -481,11 +551,12 @@ class KeyJackAssembly:
 
 
 
-def build(client: int, time_step: float | None = None,
-          plectrum: bool | None = None) -> tuple[KeyJackAssembly, InputParams, list[str]]:
+def build(client: int, time_step: float | None = None, plectrum: bool | None = None,
+          tongue: bool | None = None) -> tuple[KeyJackAssembly, InputParams, list[str]]:
     """仕様書を読んで組み立てる(テストと GUI の共通入口)。time_step で仕様のタイムステップを上書きできる。
 
     plectrum: 爪を付けるか。None なら plectrum.yaml の enabled に従う。H1・H2 のテストは False を渡す。
+    tongue:   タングを付けるか。None なら tongue.yaml の enabled に従う。H3 のテストは False を渡す(爪はジャックに直接)。
     """
     kp, sim, inp, a_key = load_params()
     if time_step:
@@ -493,5 +564,7 @@ def build(client: int, time_step: float | None = None,
     jp, a_jack = load_jack_params()
     pp, a_pl = load_plectrum_params(sim.time_step)
     use = pp.enabled if plectrum is None else plectrum
-    asm = KeyJackAssembly(kp, sim, jp, client, pp if use else None)
-    return asm, inp, ["key." + x for x in a_key] + a_jack + (a_pl if use else [])
+    tp, a_tg = load_tongue_params(sim.time_step)
+    use_t = use and (tp.enabled if tongue is None else tongue)
+    asm = KeyJackAssembly(kp, sim, jp, client, pp if use else None, tp if use_t else None)
+    return asm, inp, ["key." + x for x in a_key] + a_jack + (a_pl if use else []) + (a_tg if use_t else [])
