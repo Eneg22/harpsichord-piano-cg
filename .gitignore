@@ -1,0 +1,16 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# macOS
+.DS_Store
+
+# 参照音(サイズが大きいので含めない。出典は reference/SOURCES.md に記録)
+reference/**/*.wav
+reference/**/*.mp3
+
+# 生成物(テストや解析の出力)
+tests/output/
+analysis/output/
