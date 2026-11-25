@@ -82,7 +82,7 @@ class Run:
 def run_cycles(n_cycles: int = N_CYCLES, force_factor: float = 1.0) -> Run:
     cid = p.connect(p.DIRECT)  # ヘッドレス(画面なし)
     try:
-        asm, inp, _ = build(cid)
+        asm, inp, _ = build(cid, plectrum=False)  # H2 は爪なしで実行する(H3 の爪は plectrum.yaml で有効)
         asm.settle(SETTLE_S)
         dt = asm.sim.time_step
         period = inp.press_ramp + inp.hold + inp.rest

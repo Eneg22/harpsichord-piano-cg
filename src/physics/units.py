@@ -5,6 +5,7 @@ YAML のキー名の末尾が単位を表す(例: length_mm)。spec_to_si() は�
 """
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,8 @@ _SUFFIXES: list[tuple[str, float]] = [
     ("_Nmm_s_per_rad", 1e-3),   # N·mm·s/rad → N·m·s/rad
     ("_N_s_per_mm", 1e3),       # N·s/mm → N·s/m(接触の減衰など)
     ("_N_per_mm", 1e3),         # N/mm → N/m(接触の硬さ)
+    ("_GPa", 1e9),              # GPa → Pa(ヤング率)
+    ("_deg", math.pi / 180),    # 度 → rad
     ("_mm_per_s2", 1e-3),       # mm/s^2 → m/s^2
     ("_g_per_cm3", 1e3),        # g/cm^3 → kg/m^3
     ("_mm", 1e-3),              # mm → m
