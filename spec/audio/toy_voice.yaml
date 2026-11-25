@@ -1,0 +1,31 @@
+# H5 の「仮の音」(イベントの確認用)。本格的な音色(導波管・うなり・響板)は音響の段階で別に作る。
+#
+# 単位: 周波数 Hz / 時間 s / 振幅は無次元(_coef。出力 ±1 = フルスケール)。
+# 音側のパラメータはすべて Hz・秒で持ち、サンプリング周波数には依存させない(CLAUDE.md)。
+# 各値は {value, assumed} の形。ここの値はすべて聞きやすさで決めた仮置き(資料による根拠はない)。
+
+voice:
+  frequency_hz:
+    value: 261.63
+    assumed: true   # C4 の平均律(A=440)の値。仮。目標の基本周波数は後で参照音から測る(CLAUDE.md)。
+  amplitude_coef:
+    value: 0.08
+    assumed: true   # 1 音のピーク(倍音の合計の最大)。小さめ。同時に数音鳴っても ±1 を超えにくい値。
+  harmonics_coef:
+    value: [1.0, 0.5, 0.3, 0.2]
+    assumed: true   # 1, 2, 3, 4 倍音の相対振幅。Mac の内蔵スピーカーは 261 Hz の正弦波だけだと聞こえにくいので倍音を足した。
+  decay_s:
+    value: 1.5
+    assumed: true   # 基音の振幅の時定数(e^-t/τ)。n 倍音は τ/n で速く減衰(高い倍音ほど速く消える、の最低限の近似)。
+  attack_s:
+    value: 0.002
+    assumed: true   # 立ち上がり(0 → 1 の直線)。0 だと鳴り始めにクリック音が出るため。
+  damper_release_s:
+    value: 0.050
+    assumed: true   # damper_touch から音が 0 になるまでの時間(直線で下げる)。瞬時に切るとクリック音が出るため。
+  retrigger_release_s:
+    value: 0.005
+    assumed: true   # 同じ鍵で鳴っている音に次の pluck が来たとき、前の音を消す時間。新しい音はすぐ始める。
+  max_voices_count:
+    value: 8
+    assumed: true   # 同時に鳴らす音の上限。超えたら一番古い音を上書きする(急に切れる)。1 鍵では最大 2 音なので起きない。

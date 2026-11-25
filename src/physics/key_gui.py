@@ -1,9 +1,25 @@
-"""H1〜H4 GUI: スペースキーを押している間だけ鍵の前端を押す。H2 からジャック・ダンパー・弦・ジャックレール、
+"""H1〜H5 GUI: スペースキーを押している間だけ鍵の前端を押す。H2 からジャック・ダンパー・弦・ジャックレール、
 H3 から爪(青)、H4 からタング(黄。ジャックの中にあるので、タングありのときはジャックを半透明にする)も表示する。
+H5 から、物理のイベント(damper_lift / pluck / damper_touch)で仮の音を鳴らす(src/events/、src/audio/)。
 
 実行:  .venv/bin/python -m src.physics.key_gui [--dt 0.001] [--seconds N] [--input latched|legacy]
                                               [--display fast|legacy] [--wait spin|sleep] [--panel] [--log]
                                               [--no-plectrum] [--no-tongue] [--view plectrum|overview]
+                                              [--mute] [--blocksize 128] [--auto] [--auto-period MS]
+                                              [--audio process|thread] [--no-backtouch]
+  --no-backtouch  休止側のフェルト(バックタッチ)なし = H5 までの状態(休止はジョイントの可動範囲で止める。離したあと少し跳ね返る)。
+                  既定は spec/harpsichord/key.yaml の back_felt.enabled。
+                  見比べ方: --speed 0.05 --view overview で、離したあとの前端・ジャックの戻りをスローモーションで見る。
+  --mute       音を出さない(イベントは作って数える)。オーディオデバイスも開かない。
+  --blocksize  音声コールバック 1 回のフレーム数(既定は src/audio/stream.py。理由もそこに書いた)
+  --latency    出力バッファの長さ [s](または low / high)。既定は src/audio/stream.py
+  --auto       スペースの代わりに、仕様書の input(押す 0.21 s → 離す 0.40 s)を繰り返す(遅れ・アンダーランの測定用)。
+               終了時に遅れの内訳を表示し、tests/output/h5_gui_latency.csv に書く(手で押したときも同じ)。
+  --auto-period  --auto の周期 [ms](保持と休止を等分。H4 の連打のテストと同じ)。連打の切り分け用。
+  --audio    process(既定)= 音声を別プロセスで動かす(GUI の描画で GIL が止まっても音が途切れない。src/audio/process.py)
+             thread = 同じプロセスのスレッド(H5 の最初の形。比較用)
+終了時(音あり・なしとも): 打鍵ごとの結果(鳴った / 途切れた / 安全網で捨てた / 物理で弾けなかった)の表を出し、
+  tests/output/h5_gui_presses.csv に書く(src/events/press_log.py)。
   --no-tongue    タングなし(H3 と同じ構成。下りで爪が弦に引っかかる)。既定は spec/harpsichord/tongue.yaml の enabled。
   --no-plectrum  爪なし(H2 と同じ構成)。既定は spec/harpsichord/plectrum.yaml の enabled に従う。
   --view     plectrum = 爪と弦の拡大(弦の向き x から見る。爪の曲がりが見える)/ overview = 鍵全体(H2 までの視点)。
@@ -21,6 +37,7 @@ H3 から爪(青)、H4 からタング(黄。ジャックの中にあるので�
 ターミナル: 押す力・角度・前端の沈み量・ジャックの上昇・ダンパーの状態(touch = 弦に触れている / LIFT = 離れている)・
             タングの角度(+ = 逃げる向き)・爪の曲がり角(+ = 先端が下)・爪と弦の接触(string CONTACT / ------)・
             pluck の回数(上り)と下りの通過の回数・
+            H5: イベントの回数(lift / pluck / touch)・安全網で捨てた pluck の数・鳴っている音の数・アンダーランの回数・
             1 ステップあたりの計算時間・実時間からの遅れを 1 行で更新表示。
             爪の検出(pluck)は毎ステップ行う(1 ms の瞬間を取りこぼさないため)。表示の更新は 10 Hz のまま。
 操作: スペース = 押す、↑↓ = 押す力を 10 gf ずつ変える(10〜200 gf)。--panel のときはスライダーでも変えられる。
@@ -49,10 +66,12 @@ import numpy as np
 
 import pybullet as p
 
-from types import SimpleNamespace
+
+from src.events.detector import KeyEventDetector
+from src.events.press_log import AUDIO_SIDE, PHYSICS_SIDE, Press, classify, dropouts_while_sounding
+from src.events.types import EventKind
 
 from .jack import build
-from .plectrum import PlectrumMonitor
 from .key import PROJECT_ROOT
 from .units import GRAVITY_STD
 
@@ -127,16 +146,36 @@ def main() -> None:
     ap.add_argument("--no-plectrum", action="store_true")
     ap.add_argument("--no-tongue", action="store_true")
     ap.add_argument("--view", choices=["plectrum", "overview"], default=None)
+    ap.add_argument("--mute", action="store_true")
+    ap.add_argument("--blocksize", type=int, default=None)
+    ap.add_argument("--latency", default=None, help="出力の遅れの設定 [s] か low / high(既定は src/audio/stream.py)")
+    ap.add_argument("--auto", action="store_true")
+    ap.add_argument("--auto-period", type=float, default=None)
+    ap.add_argument("--audio", choices=["process", "thread"], default="process")
+    ap.add_argument("--no-backtouch", action="store_true")
     args = ap.parse_args()
     if not args.speed > 0:
         ap.error("--speed は正の数")
+
+    audio = None
+    if not args.mute:
+        # 音は物理より先に準備する(デバイス名を先に表示し、Bluetooth なら気づけるように)
+        from src.audio.process import AudioProcess, AudioThread
+        from src.audio.stream import DEFAULT_BLOCKSIZE, DEFAULT_LATENCY
+        from src.audio.toy_synth import load_voice_params
+        lat = args.latency or DEFAULT_LATENCY
+        lat = lat if lat in ("low", "high") else float(lat)
+        cls = AudioProcess if args.audio == "process" else AudioThread
+        audio = cls(load_voice_params()[0], blocksize=args.blocksize or DEFAULT_BLOCKSIZE, latency=lat)
+        print(audio.describe())
+        print("  遅れの評価は Mac 内蔵スピーカーか有線イヤホンで(Bluetooth は遅れが大きい)。")
 
     cid = p.connect(p.GUI)
     # 描画中の再構築を止めて生成を速くする。
     p.configureDebugVisualizer(p.COV_ENABLE_RENDERING, 0)
     # 鍵 + ジャック + ダンパー + 弦 + レール(H2)+ 爪(H3)
     asm, inp, _ = build(cid, time_step=args.dt, plectrum=False if args.no_plectrum else None,
-                        tongue=False if args.no_tongue else None)
+                        tongue=False if args.no_tongue else None, backtouch=False if args.no_backtouch else None)
     if asm.tp is not None:
         # タングはジャックの溝の中にあって見えないので、ジャックを半透明にする(生成時の 1 回だけ。ループ内では色を変えない)
         p.changeVisualShape(asm.jack, 0, rgbaColor=[0.75, 0.55, 0.35, 0.35])
@@ -188,7 +227,18 @@ def main() -> None:
     cpu_recent = 0.0
     n = 0
     latch = KeyLatch(SPACE)
-    mon = PlectrumMonitor() if asm.pp is not None else None
+    # イベント層(鍵ごとの状態機械)。イベントは audio.post(= スレッドセーフなキューへ入れる)に渡す
+    det = KeyEventDetector(key_id=0, string_id=0, sink=audio.post if audio else None) if asm.pp is not None else None
+    mon = det.mon if det is not None else None  # 表示用(pluck / pass_down の回数)
+    presses: list[Press] = []  # 打鍵ごとの記録(遅れの測定と、鳴らない原因の切り分け用)
+    was_pressed = False
+    if args.auto_period:
+        args.auto = True
+        auto_period = args.auto_period / 1e3
+        auto_hold = inp.press_ramp + (auto_period - inp.press_ramp) / 2
+    else:
+        auto_period, auto_hold = inp.press_ramp + inp.hold + inp.rest, inp.press_ramp + inp.hold
+    stats: dict = {}
     pl_angle = 0.0
     tg_angle = 0.0
     pl_touch = False
@@ -203,12 +253,19 @@ def main() -> None:
             pressed = bool(SPACE in keys and keys[SPACE] & p.KEY_IS_DOWN)
         else:
             pressed = latch.update(keys)
+        if args.auto:
+            pressed = (n * dt) % auto_period < auto_hold
+        if pressed and not was_pressed and det is not None:
+            presses.append(Press(n * dt, time.perf_counter(), det.plectrum_above, bool(det.damper_touching)))
+        elif was_pressed and not pressed and presses:
+            presses[-1].t_release = n * dt
+        was_pressed = pressed
         # ↑↓ は押した瞬間(TRIGGERED)だけ数える。押し続けても 1 回分
         if keys.get(RESET_KEY, 0) & p.KEY_WAS_TRIGGERED:
             # 各関節を settle() 後の位置・速度 0 に戻す。接触中の区間も捨てる(pluck の数はそのまま数え続ける)
             asm.reset_to_rest()
-            if mon is not None:
-                mon.reset()
+            if det is not None:
+                det.reset()
             print("\n[R] reset to rest")
         for code, sign in ((p.B3G_UP_ARROW, +1), (p.B3G_DOWN_ARROW, -1)):
             if keys.get(code, 0) & p.KEY_WAS_TRIGGERED:
@@ -225,13 +282,12 @@ def main() -> None:
         asm.step()
         step_times.append(time.perf_counter() - t0)
         n += 1
-        if mon is not None:
-            # pluck は 1 ステップの瞬間なので、爪の状態は毎ステップ読む(接触 1 回 + 関節 + リンク姿勢。数十 µs)
-            pf = asm.plectrum_fields()
-            jq, jv = asm.jack_state()
-            smp_pl = SimpleNamespace(**pf, front_dip=key.front_dip(), jack_rise=asm.jack_bottom_rest_z + jq - asm.jack_rest_z,
-                                     jack_vel=jv)
-            mon.update(n * dt, smp_pl)
+        if det is not None:
+            # pluck は 1 ステップの瞬間なので、爪とダンパーの状態は毎ステップ読む(接触 2 回 + 関節 + リンク姿勢。数十 µs)
+            # イベントはこの中で audio.post(キューに入れるだけ)まで済む
+            pf = asm.event_sample()
+            det.update(n * dt, pf)
+            pf = pf.__dict__
             pl_angle, pl_touch = pf["pl_angle"], pf["pl_force"] > 0
             pl_touch_seen = pl_touch_seen or pl_touch
             tg_angle = pf.get("tg_angle", 0.0)
@@ -258,7 +314,16 @@ def main() -> None:
                     contact = "string CONTACT" if pl_touch_seen else "string ------"
                     pl_touch_seen = pl_touch  # 次の表示までの区間を、今触れているかから始める
                     pl = (f"{tg}plectrum {math.degrees(pl_angle):+5.1f} deg {contact} "
-                          f"pluck {mon.count('pluck')} pass_down {mon.count('pass_down')} | ")
+                          f"pluck {mon.count('pluck')} pass_down {mon.count('pass_down')} | "
+                          f"ev lift {det.count(EventKind.DAMPER_LIFT)} pluck {det.count(EventKind.PLUCK)} "
+                          f"touch {det.count(EventKind.DAMPER_TOUCH)} rej {det.n_rejected} | ")
+                    if audio is not None:
+                        stats = audio.poll_stats() or stats
+                        if stats:
+                            pl += (f"voices {stats['voices']} xrun {stats['n_underflow']} "
+                                   f"dropout {stats['n_dac_jump']} | ")
+                    elif args.mute:
+                        pl += "muted | "
                 else:
                     pl = ""
                 print(f"\rforce {force_gf:3.0f} gf | angle {math.degrees(ang):+.3f} deg  dip {key.front_dip() * 1e3:+.2f} mm  "
@@ -302,6 +367,12 @@ def main() -> None:
             break
     if p.isConnected(cid):
         p.disconnect(cid)
+    final: dict = {}
+    if audio is not None:
+        final = audio.close()
+    if det is not None:
+        print()
+        report_events(det, final, presses, t_start)
     wall = time.perf_counter() - t_start
     cpu_pct = (time.process_time() - cpu_start) / wall * 100
     print()
@@ -314,6 +385,82 @@ def main() -> None:
     (out / f"key_gui_summary_{tag}.txt").write_text(summary + "\n")
     if args.log:
         save_input_log(log_rows, tag)
+
+
+def report_events(det: KeyEventDetector, final: dict, presses: list[Press], t_start: float) -> None:
+    """イベントの回数と、遅れの内訳(押した → pluck → 音が出る)を表示し、CSV に書く。
+
+    物理の遅れ = pluck の t_sim − 押し始めた t_sim(シミュレーション時刻。鍵が動いて爪が弦を外れるまで)
+    検出の遅れ = pluck を作った perf_counter − 押し始めた perf_counter − 物理の遅れ(実時間からの遅れ + 判定待ち)
+    音声の遅れ = スピーカーから出る推定時刻 − pluck を作った perf_counter
+                 = キューで待つ(次のコールバックまで)+ 出力バッファ(コールバックの time 情報から)
+    押したキーが pybullet に届くまでの遅れ(OS → GUI)はここに含まない(H1 で別に測った)。
+    """
+    plucks = [e for e in det.events if e.kind == EventKind.PLUCK]
+    print(f"events: damper_lift {det.count(EventKind.DAMPER_LIFT)}, pluck {len(plucks)}, "
+          f"damper_touch {det.count(EventKind.DAMPER_TOUCH)}, pass_down {det.count(EventKind.PASS_DOWN)}, "
+          f"presses {len(presses)}, rejected plucks {det.n_rejected} {dict(det.rejected)}")
+    records, jump_log = final.get("records", []), final.get("jump_log", [])
+    st = final.get("stats")
+    from src.audio.toy_synth import load_voice_params
+    damper_release = load_voice_params()[0].damper_release
+    if st:
+        inside, outside = dropouts_while_sounding(records, jump_log, damper_release)
+        print(f"audio: callbacks {st['n_callbacks']}, underflow {st['n_underflow']}, other status {st['n_other_status']}, "
+              f"callback max {st['cb_max_s'] * 1e3:.2f} ms, max gap {st['cb_gap_max_s'] * 1e3:.1f} ms "
+              f"(block {st['blocksize'] / st['fs'] * 1e3:.1f} ms), late (gap > 2 blocks) {st['n_late']}, "
+              f"DAC time jumps {st['n_dac_jump']} (while sounding {inside}, in silence {outside})")
+        if final.get("late_log"):
+            print("  late callbacks (s after start: gap ms): " + ", ".join(
+                f"{t - t_start:.2f}:{g * 1e3:.0f}" for t, g in final["late_log"][:20]))
+    report_presses(det, presses, records, jump_log, damper_release)
+    rec = {(r.kind, r.t_sim): r for r in records}
+    rows = []
+    for e in plucks:
+        prev = [x for x in presses if x.t_sim <= e.t_sim]
+        if not prev:
+            continue
+        ps, pw = prev[-1].t_sim, prev[-1].t_wall
+        r = rec.get(("pluck", e.t_sim))
+        phys = e.t_sim - ps
+        rows.append((ps, e.t_sim, phys, e.t_wall - pw - phys,
+                     (r.t_callback - e.t_wall) if r else math.nan, (r.t_dac - r.t_callback) if r else math.nan,
+                     (r.t_dac - e.t_wall) if r else math.nan, (r.t_dac - pw) if r else math.nan))
+    if not rows:
+        return
+    a = np.array(rows) * 1e3
+    names = ["physics press->pluck", "detect (lag behind sim)", "queue wait", "output buffer", "audio total",
+             "press->sound total"]
+    for j, nm in enumerate(names, start=2):
+        col = a[:, j]
+        if np.all(np.isnan(col)):
+            continue
+        print(f"  {nm:24s}: mean {np.nanmean(col):6.1f} ms  min {np.nanmin(col):6.1f}  max {np.nanmax(col):6.1f}")
+    out = PROJECT_ROOT / "tests" / "output"
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "h5_gui_latency.csv"
+    np.savetxt(path, a, fmt="%.3f", delimiter=",", comments="",
+               header="press_sim_ms,pluck_sim_ms,physics_ms,detect_ms,queue_ms,buffer_ms,audio_ms,press_to_sound_ms")
+    print(f"latency: {path}")
+
+
+def report_presses(det: KeyEventDetector, presses: list[Press], records: list, jump_log: list[float],
+                   damper_release: float) -> None:
+    """打鍵ごとの結果を数えて表示し、CSV に書く(鳴らない原因が物理側か音声側か)。"""
+    counts = classify(presses, det.events, det.rejected_log, records, jump_log, damper_release)
+    phys = sum(counts[k] for k in PHYSICS_SIDE)
+    aud = sum(counts[k] for k in AUDIO_SIDE)
+    print(f"presses {len(presses)}: " + ", ".join(f"{k} {v}" for k, v in counts.most_common())
+          + f"  | physics side {phys}, audio side {aud}")
+    out = PROJECT_ROOT / "tests" / "output"
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "h5_gui_presses.csv"
+    with open(path, "w") as fh:
+        fh.write("press_sim_s,hold_ms,plectrum_above_at_press,damper_touching_at_press,result,reason\n")
+        for pr in presses:
+            fh.write(f"{pr.t_sim:.3f},{pr.hold_ms:.0f},{int(pr.plectrum_above)},{int(pr.damper_touching)},"
+                     f"{pr.result},{pr.reason}\n")
+    print(f"presses: {path}")
 
 
 def save_input_log(rows: list[tuple], mode: str) -> None:

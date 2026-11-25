@@ -27,14 +27,18 @@ _SUFFIXES: list[tuple[str, float]] = [
     ("_mm", 1e-3),              # mm → m
     ("_gf", GRAVITY_STD * 1e-3),  # gf → N
     ("_g", 1e-3),               # g → kg
+    ("_hz", 1.0),               # Hz → Hz(音の設定。変換しない)
     ("_s", 1.0),                # s → s
     ("_coef", 1.0),             # 無次元の係数(反発係数・摩擦係数)。変換しない
+    ("_count", 1.0),            # 個数(音の同時発音数など)。変換しない
 ]
 
 
-def _convert_key(name: str, value: float) -> tuple[str, float]:
+def _convert_key(name: str, value: float | list[float]) -> tuple[str, float | list[float]]:
     for suffix, factor in _SUFFIXES:
         if name.endswith(suffix):
+            if isinstance(value, list):  # 数値の並び(倍音の振幅など)は要素ごとに変換する
+                return name[: -len(suffix)], [float(v) * factor for v in value]
             return name[: -len(suffix)], float(value) * factor
     raise KeyError(f"単位の末尾が分からないキー: {name!r}(units.py の _SUFFIXES に追加する)")
 

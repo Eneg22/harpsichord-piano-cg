@@ -43,6 +43,11 @@ class KeyParams:
     felt_stiffness: float
     felt_damping: float
     felt_backup: float
+    back_enabled: bool = False
+    back_from_tail: float = 0.0
+    back_stiffness: float = 0.0
+    back_damping: float = 0.0
+    back_backup: float = 0.0
 
     # --- 仕様から導かれる値(支点を原点にした x 座標、+x が後端側) ---
     @property
@@ -89,6 +94,18 @@ class KeyParams:
         """硬いストッパー(ジョイントの可動範囲の上限)の角度 = フェルトの接触位置 + 予備の距離。"""
         return self.angle_at_dip(self.felt_touch_dip + self.felt_backup)
 
+    @property
+    def back_r(self) -> float:
+        """支点からバックタッチのフェルトの中心までの距離 [m](後端側)。"""
+        return self.tail_x - self.back_from_tail
+
+    @property
+    def rest_limit_angle(self) -> float:
+        """ジョイントの可動範囲の下限(休止側)。フェルトありなら休止位置から後端で back_backup 先、なしなら休止位置。"""
+        if not self.back_enabled:
+            return self.rest_angle
+        return math.asin(math.sin(self.rest_angle) - self.back_backup / self.back_r)
+
     def return_moment(self, g: float) -> float:
         """支点まわりの重力モーメント [N·m](休止へ戻す向きを正)。正でないと鍵は戻らない。"""
         m = self.key_mass * self.key_com_x
@@ -124,6 +141,7 @@ class InputParams:
 def load_params(path: str | Path = DEFAULT_SPEC) -> tuple[KeyParams, SimParams, InputParams, list[str]]:
     si, assumed = load_spec(path)
     k, t, s, d, ff = si["key"], si["tail_load"], si["stops"], si["damping"], si["front_felt"]
+    bf = si.get("back_felt", {"enabled": False})
     key = KeyParams(
         length=k["length"], width=k["width"], thickness=k["thickness"],
         pivot_from_front=k["pivot_from_front"], key_dip=k["key_dip"], density=k["density"],
@@ -131,6 +149,9 @@ def load_params(path: str | Path = DEFAULT_SPEC) -> tuple[KeyParams, SimParams, 
         tail_size=t["size"], rest_front_raise=s["rest_front_raise"], damping=d["joint"],
         felt_touch_dip=ff["touch_dip"], felt_stiffness=ff["stiffness"], felt_damping=ff["damping"],
         felt_backup=ff["backup_beyond_felt"],
+        back_enabled=bool(bf["enabled"]),
+        **({} if not bf["enabled"] else dict(back_from_tail=bf["from_tail"], back_stiffness=bf["stiffness"],
+                                              back_damping=bf["damping"], back_backup=bf["backup_beyond_felt"])),
     )
     sim = SimParams(time_step=si["sim"]["time_step"], gravity=si["sim"]["gravity"],
                     pivot_height=si["sim"]["pivot_height"])
@@ -160,6 +181,13 @@ class HarpsichordKey:
         self.body = self._build()
         self._front_force = 0.0
         self.felt_force = 0.0  # 直前のステップで前端のフェルトが押し返した力 [N](ログ用)
+        self.back_felt_force = 0.0  # 直前のステップでバックタッチが後端を押し上げた力 [N](ログ用)
+        # バックタッチの休止時の縮み d0: 休止位置で戻りのモーメントをちょうど支える(前端 0 mm で釣り合う)ように決める。
+        #   d0 = (M / r) / k。M は鍵自身の重さ + 外から加わる分(ジャックの重さの見積もり)。組み立て後に calibrate_back_felt で微調整
+        self.back_rest_comp = 0.0
+        if params.back_enabled:
+            m_rest = params.return_moment(abs(sim.gravity)) + extra_return_moment
+            self.back_rest_comp = m_rest / params.back_r / math.cos(params.rest_angle) / params.back_stiffness
         self._build_felt_visual()
 
         # 休止位置から始める(重力で休止ストッパーに押し付けられている状態)
@@ -218,8 +246,9 @@ class HarpsichordKey:
         for link in range(n):
             # 既定の線形/角減衰(0.04)を切り、減衰は仕様の値だけにする(何が効いているか分かるように)
             p.changeDynamics(body, link, linearDamping=0, angularDamping=0, physicsClientId=cid)
-        # 可動範囲 = 休止ストッパーと最下点ストッパー(H1 の仮。後でフェルトの接触に置き換える)
-        p.changeDynamics(body, KEY_LINK, jointLowerLimit=kp.rest_angle, jointUpperLimit=kp.bottom_angle,
+        # 可動範囲 = 休止側と最下点側の硬いストッパー。どちらもフェルトがあればその少し外側の予備
+        # (バックタッチなしのときは休止位置 = 下限で止める。H5 までの状態)
+        p.changeDynamics(body, KEY_LINK, jointLowerLimit=kp.rest_limit_angle, jointUpperLimit=kp.bottom_angle,
                          physicsClientId=cid)
         # 回転ジョイントには既定で速度0を保つモーターが付いていて、鍵が動かなくなる。force=0 で無効化する。
         p.setJointMotorControl2(body, KEY_LINK, p.VELOCITY_CONTROL, force=0, physicsClientId=cid)
@@ -236,6 +265,32 @@ class HarpsichordKey:
         vis = p.createVisualShape(p.GEOM_BOX, halfExtents=half, rgbaColor=[0.2, 0.5, 0.2, 1], physicsClientId=cid)
         p.createMultiBody(baseMass=0, baseCollisionShapeIndex=-1, baseVisualShapeIndex=vis,
                           basePosition=[px + kp.front_x + half[0], py, top - th / 2], physicsClientId=cid)
+        if kp.back_enabled:
+            # バックタッチ: 上面 = 休止時の鍵の後端の下面(縮み 0.015 mm 程度は見た目では無視する)
+            vis_b = p.createVisualShape(p.GEOM_BOX, halfExtents=half, rgbaColor=[0.2, 0.5, 0.2, 1], physicsClientId=cid)
+            p.createMultiBody(baseMass=0, baseCollisionShapeIndex=-1, baseVisualShapeIndex=vis_b,
+                              basePosition=[px + kp.back_r, py, pz - kp.thickness / 2 - th / 2], physicsClientId=cid)
+
+    def _back_felt_torque(self, angle: float, omega: float) -> float:
+        """バックタッチ(後端の下のフェルト)のばね + 減衰 [N·m](後端を押し上げる = 前端を下げる向き = 正のトルク)。
+
+        縮み d = d0 + r·(sin θ_休止 − sin θ)(θ が休止より負 = 後端が下がるほど縮む)。F = k·d + c·ḋ、F ≥ 0。
+        """
+        kp = self.kp
+        r = kp.back_r
+        d = self.back_rest_comp + r * (math.sin(kp.rest_angle) - math.sin(angle))
+        if d <= 0:
+            self.back_felt_force = 0.0
+            return 0.0
+        d_rate = -r * math.cos(angle) * omega
+        f = max(0.0, kp.back_stiffness * d + kp.back_damping * d_rate)
+        self.back_felt_force = f
+        return f * r * math.cos(angle)
+
+    def calibrate_back_felt(self, settled_angle: float) -> None:
+        """settle() 後の角度が休止位置からずれていたら、d0 をずらして休止位置で釣り合うようにする(静的な線形ばねなので 1 回で合う)。"""
+        if self.kp.back_enabled:
+            self.back_rest_comp -= self.kp.back_r * (math.sin(settled_angle) - math.sin(self.kp.rest_angle))
 
     def _front_felt_torque(self, angle: float, omega: float) -> float:
         """前端のフェルトのばね + 減衰 [N·m](前端を押し上げる向き = 負のトルク)。
@@ -272,6 +327,8 @@ class HarpsichordKey:
         # TORQUE_CONTROL は「足す」のではなく「その値にする」ので、1 回の呼び出しで合計を渡す。
         # PyBullet の外力・トルクは stepSimulation ごとに消えるので、毎ステップ与え直す。
         tau = -self.kp.damping * omega + self._front_felt_torque(angle, omega)
+        if self.kp.back_enabled:
+            tau += self._back_felt_torque(angle, omega)
         p.setJointMotorControl2(self.body, KEY_LINK, p.TORQUE_CONTROL, force=tau, physicsClientId=cid)
         if self._front_force > 0:
             # 指で押す位置(前端の上面)にワールド座標で真下の力を加える

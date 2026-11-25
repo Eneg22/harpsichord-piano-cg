@@ -21,6 +21,7 @@ import dataclasses
 import math
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 
 import pybullet as p
 
@@ -469,8 +470,15 @@ class KeyJackAssembly:
     def settle(self, seconds: float = 0.3) -> None:
         """力を加えずに置いて、休止位置に落ち着かせる。その後のジャックの高さを休止の基準にする。"""
         self.set_front_force(0.0)
-        for _ in range(int(round(seconds / self.sim.time_step))):
+        n = int(round(seconds / self.sim.time_step))
+        for _ in range(n):
             self.step()
+        if self.kp.back_enabled:
+            # バックタッチの面を微調整して、前端 0 mm(鍵が水平)で釣り合わせる。
+            # 生成時の見積もり(ジャックの重さ全部が鍵に載る)は、ダンパーの一部が弦に載る分だけ大きい。ずれを 1 回で直す
+            self.key.calibrate_back_felt(self.key.joint_state()[0])
+            for _ in range(n):
+                self.step()
         self.jack_rest_z = self.jack_bottom_z()
         self.rest_angle_settled = self.key.joint_state()[0]
         self.key.front_rest_z = self.key.front_point_world()[2]
@@ -529,6 +537,20 @@ class KeyJackAssembly:
             out.update(tg_angle=psi, tg_omega=om_t, tg_stop_torque=self.tg_stop_torque)
         return out
 
+    def event_sample(self) -> SimpleNamespace:
+        """イベント検出(src/events/detector.py)に要る値だけ(毎ステップ呼ぶ用)。
+
+        sample() は接触の問い合わせを 4 種類するが、ここはダンパー・弦と爪・弦の 2 種類だけにする。
+        GUI では API 呼び出しのたびに描画待ちに当たる可能性があるので、毎ステップの呼び出しは少なくしたい。
+        """
+        q, v = self.jack_state()
+        out = SimpleNamespace(front_dip=self.key.front_dip(), jack_rise=self.jack_bottom_rest_z + q - self.jack_rest_z,
+                              jack_vel=v,
+                              ds_contact=self._normal_force(self.string, self.jack, -1, DAMPER_LINK) > FORCE_EPS)
+        if self.pp is not None:
+            out.__dict__.update(self.plectrum_fields())
+        return out
+
     def sample(self) -> Sample:
         ang, om = self.key.joint_state()
         q, v = self.jack_state()
@@ -552,13 +574,20 @@ class KeyJackAssembly:
 
 
 def build(client: int, time_step: float | None = None, plectrum: bool | None = None,
-          tongue: bool | None = None) -> tuple[KeyJackAssembly, InputParams, list[str]]:
+          tongue: bool | None = None, backtouch: bool | None = None) -> tuple[KeyJackAssembly, InputParams, list[str]]:
     """仕様書を読んで組み立てる(テストと GUI の共通入口)。time_step で仕様のタイムステップを上書きできる。
 
     plectrum: 爪を付けるか。None なら plectrum.yaml の enabled に従う。H1・H2 のテストは False を渡す。
     tongue:   タングを付けるか。None なら tongue.yaml の enabled に従う。H3 のテストは False を渡す(爪はジャックに直接)。
+    backtouch: 休止側のフェルトを付けるか。None なら key.yaml の back_felt.enabled。False で H5 までの状態(可動範囲で止める)。
     """
     kp, sim, inp, a_key = load_params()
+    if backtouch is not None and backtouch != kp.back_enabled:
+        if backtouch:
+            raise ValueError("key.yaml の back_felt に値がない(enabled: true にして値を書く)")
+        kp = dataclasses.replace(kp, back_enabled=False)
+    if not kp.back_enabled:
+        a_key = [x for x in a_key if not x.startswith("back_felt.")]
     if time_step:
         sim = dataclasses.replace(sim, time_step=time_step)
     jp, a_jack = load_jack_params()
