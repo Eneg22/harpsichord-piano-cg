@@ -1,0 +1,132 @@
+# ハプシコード参照音から測った「録音された音の目標」(A0, 実際の音高で表記)
+# 生成元: analysis/harpsichord_a0.py(詳細は analysis/output/a0/results.json と各グラフ。出力はコミットしない)
+# 録音: pjcohen "Harpsichord" pack(Freesound 21464, CC0, 44.1 kHz / 16 bit / ステレオ、オーバーヘッドマイク)
+#   測定専用。再生用の音源には使わない。部屋・響板・マイクの響きを含むので、値は弦単体の値ではない。
+# 音名はすべて実際に鳴っている音高(ファイル名より 1 オクターブ上)。対応表: reference/harpsichord/pitch_map.yaml
+# 解析はモノラル (L+R)/2。倍音ごとの強さの比較だけは L/R のパワー平均を使う(左右の打ち消しを避けるため)。
+# 信頼度: high = 方法が単純で、音どうし・方法どうしで一致する / mid = 傾向は確か、数値は ±30% 程度 /
+#         low = 方法の前提が満たされない・ばらつきが大きい。目標として使う前に人間の判断が必要。
+
+tuning:
+  pitch_standard: "A=440 平均律に近い(全 11 音で −3.9〜+1.4 セント)"
+  C4_hz: 261.71              # ファイル c3。倍音あてはめの f0(pyin では 261.42)
+  cents_vs_A440_ET: +0.5
+  cents_vs_A415_ET: +101.8   # A=415 とは約半音ずれる → A=415 ではない
+  octave_stretch_cents: {C2_C3: 0.6, C3_C4: 3.8, C4_C5: 0.1, C5_C6: -1.8}   # f0 の比 − 1200 セント
+  # C4 からの音程。平均律(200/400/700)に近く、中全音律(E が約 386)ではない。律の名前は決めない。
+  intervals_from_C4_cents: {D4: 198.4, E4: 398.8, G4: 698.4, C5: 1200.1}
+  source: "pyin(中央値, 0.1–1.5 s)と長い窓の FFT による倍音の山(B のあてはめの切片)"
+  confidence: high
+
+# 鍵盤の範囲(C4〜C5, 13 鍵)の目標値。A1 ではここを使う。
+keyboard_C4_C5:
+  anchors: {lo: C4 (ファイル c3), hi: C5 (ファイル c4)}
+  validated_with: [D4 (ファイル d3), E4 (ファイル e3), G4 (ファイル g3)]
+
+  B:
+    # 両端から log B を log f0 で直線補間 ⇔ B = 2.42e-5 · (f0 / 261.7 Hz)^1.67
+    rule: "B(f0) = 2.42e-5 * (f0 / 261.71)^1.67"
+    anchors: {C4: 2.42e-5, C5: 7.72e-5}          # 回帰の標準誤差 ±0.09e-5 / ±0.1e-5
+    measured_inside: {D4: 2.63e-5, E4: 3.78e-5, G4: 4.95e-5}
+    interp_err_pct: {D4: -10.5, E4: +6.2, G4: +4.2}
+    source: "(f_n/n)^2 = f0^2(1 + B n^2) の直線あてはめ"
+    confidence: high
+
+  T60_of_partial_frequency:
+    # 倍音の T60 は、音名ではなく倍音の絶対周波数でほぼ決まる。鍵盤の 5 音(98 点)だけであてはめた値:
+    rule: "T60(f) = 5.73 s * (f / 1 kHz)^(-0.75)"
+    T60_at_1kHz_s: 5.73
+    exponent: 0.75
+    scatter_factor_1sigma: 1.20   # 倍音ごとの実測はこの倍率の範囲に約 68% が入る
+    f_min_hz: 300                 # 第1倍音(〜260–520 Hz)の一部はこの範囲外。下の注意を参照
+    all_11_notes_fit: {T60_at_1kHz_s: 6.17, exponent: 0.78, scatter_factor_1sigma: 1.30, n: 206}
+    interp_check_by_partial_freq: # C4 と C5 の T60(f) 曲線から補間した予測との比(実測/予測の中央値)
+      ratio_err_pct: {D4: -4.6, E4: +1.9, G4: -20.0}
+      per_partial_median_abs_err_pct: {D4: 9.9, E4: 8.9, G4: 26.5}
+    caution: >
+      第1・第2倍音は「速い減衰 → 長い尾」の 2 段減衰とうなりがあり、直線 1 本の T60 は信頼できない
+      (C4 の第1倍音 20.8 s、D4 7.8 s のように音ごとに大きくばらつく。low)。
+    source: "倍音ごとの dB 包絡の直線あてはめ(ピークから床+10 dB まで, r² > 0.8)。decay_vs_frequency.png"
+    confidence: mid
+
+  brightness:
+    # スペクトル重心(発音後 0.1 s)。鍵盤の中で単調に変わらない(E4 が最も明るい)。
+    measured_centroid_0.1s_hz: {C4: 4104, D4: 4597, E4: 5471, G4: 5027, C5: 4878}
+    interp_rule: "両端から log-log 補間(C4 4104 → C5 4878 Hz)"
+    interp_err_pct: {D4: +8.9, E4: +25.9, G4: +10.8}
+    alternative_rule: "鍵盤全体で一定 4800 Hz(5 音の平均 4815 Hz。各音の差 −15〜+14%)"
+    time_course_C4_hz: {t0.05: 4339, t0.1: 4104, t0.2: 3200, t0.5: 2179, t1.0: 1363}
+    time_course_C5_hz: {t0.05: 5176, t0.1: 4878, t0.2: 4180, t0.5: 2360, t1.0: 1587}
+    note: "包絡がピークから 45 dB 以内の時刻だけ使う(それより後は雑音の床で値が上がる)"
+    confidence: low      # 音ごとの差(整音・弾き方の差と考える)が補間の差より大きい
+
+# 13 鍵の値(上の規則から計算。f0 は録音の C4 から半音ずつ。音高の目標は平均律 A=440 でもよい: 差は数セント)
+keyboard_table:
+  - {note: C4,  f0_hz: 261.71, B: 2.42e-5, centroid_0.1s_hz: 4104}
+  - {note: C#4, f0_hz: 277.27, B: 2.67e-5, centroid_0.1s_hz: 4164}
+  - {note: D4,  f0_hz: 293.76, B: 2.94e-5, centroid_0.1s_hz: 4224}
+  - {note: D#4, f0_hz: 311.23, B: 3.23e-5, centroid_0.1s_hz: 4285}
+  - {note: E4,  f0_hz: 329.73, B: 3.56e-5, centroid_0.1s_hz: 4347}
+  - {note: F4,  f0_hz: 349.34, B: 3.92e-5, centroid_0.1s_hz: 4410}
+  - {note: F#4, f0_hz: 370.11, B: 4.32e-5, centroid_0.1s_hz: 4474}
+  - {note: G4,  f0_hz: 392.12, B: 4.76e-5, centroid_0.1s_hz: 4539}
+  - {note: G#4, f0_hz: 415.44, B: 5.24e-5, centroid_0.1s_hz: 4605}
+  - {note: A4,  f0_hz: 440.14, B: 5.77e-5, centroid_0.1s_hz: 4672}
+  - {note: A#4, f0_hz: 466.31, B: 6.36e-5, centroid_0.1s_hz: 4740}
+  - {note: B4,  f0_hz: 494.04, B: 7.00e-5, centroid_0.1s_hz: 4808}
+  - {note: C5,  f0_hz: 523.42, B: 7.71e-5, centroid_0.1s_hz: 4878}
+
+# 音ごとの実測(鍵盤の範囲)
+notes:
+  C4: {file: c3, f0_hz: 261.71, B: 2.42e-5, T60_s_partials_1_10: [20.8, 9.4, 6.6, 5.5, 4.2, 4.4, 2.5, 3.8, 2.6, 3.0]}
+  D4: {file: d3, f0_hz: 293.49, B: 2.63e-5, T60_s_partials_1_10: [7.8, 5.1, 6.4, 4.2, 4.6, 2.8, 2.8, 3.6, 2.0, 2.6]}
+  E4: {file: e3, f0_hz: 329.50, B: 3.78e-5, T60_s_partials_1_10: [16.2, 8.7, 5.4, 4.8, 5.4, 3.6, 2.7, 3.2, 3.5, 2.0]}
+  G4: {file: g3, f0_hz: 391.76, B: 4.95e-5, T60_s_partials_1_10: [14.5, 6.1, 4.0, 4.5, 2.6, 2.2, 1.9, 2.5, 2.2, 1.5]}
+  C5: {file: c4, f0_hz: 523.45, B: 7.72e-5, T60_s_partials_1_10: [12.6, 6.1, 4.9, 4.2, 3.0, 2.7, 2.7, 2.8, 1.9, 1.4]}
+
+# 鍵盤の範囲外(傾向の参考。C4〜C5 から外挿した予測との差 %)
+out_of_range_reference:
+  D5: {file: d4, f0_hz: 586.68, B: 8.72e-5, B_extrap_err_pct: -6.6,  centroid_0.1s_hz: 4339, centroid_extrap_err_pct: -13.6, T60_ratio_err_pct: -15.5}
+  E5: {file: e4, f0_hz: 659.03, B: 1.38e-4, B_extrap_err_pct: +21.3, centroid_0.1s_hz: 3974, centroid_extrap_err_pct: -23.1, T60_ratio_err_pct: -29.5}
+  G5: {file: g4, f0_hz: 784.63, B: null,    B_note: "2.9e-5 ± 5e-5 で測れない", centroid_0.1s_hz: 3738, centroid_extrap_err_pct: -30.7, T60_ratio_err_pct: -26.0}
+  C2: {file: c1, f0_hz: 65.26,  B: 1.54e-5}
+  C3: {file: c2, f0_hz: 130.57, B: 1.70e-5}
+  C6: {file: c5, f0_hz: 1045.83, B: 2.29e-4}
+  note: "C5 より上は外挿すると減衰が実測より遅く、明るさが実測より明るくなる"
+
+pluck_position:
+  beta: null           # 推定できなかった(鍵盤の 5 音でも同じ)
+  confidence: low
+  reason: >
+    発音直後(46 ms)の倍音の強さに |sin(nπβ)| の規則的な谷が見つからない。くし形を入れても
+    残差が減らず、左チャンネル・右チャンネル・モノラルで最良の β がばらばら。
+    マイク 2 本の打ち消し(倍音によって −6〜−15 dB)と響板の共鳴が谷を隠していると考える。
+  suggestion_for_A1: "文献値などで仮置き(assumed: true)にする"
+
+attack:
+  # [0–50 ms, 300–350 ms]。最初の 50 ms は倍音の間のエネルギーが 20〜50 倍、5 kHz 以上の割合も数倍。
+  inharmonic_energy_frac: {C4: [0.047, 0.001], D4: [0.150, 0.003], E4: [0.111, 0.005], G4: [0.121, 0.003], C5: [0.075, 0.005]}
+  hf_above_5k_frac:       {C4: [0.065, 0.010], D4: [0.192, 0.015], E4: [0.298, 0.095], G4: [0.225, 0.037], C5: [0.41, 0.05]}
+  note: "雑音成分(こすれ・機構音の候補)は倍音より 20〜30 dB 低い広帯域の床として見える"
+  confidence: mid
+
+beating:
+  present: true
+  note: >
+    低い倍音(第1〜第5)で、直線からのずれに周期的な揺れ(深さ 6〜12 dB)。周期は 0.5〜4.4 s で音・倍音ごとに違う。
+    多くの倍音に数セント離れた 2 つ目の山がある(2 偏波か弦と響板の結合の兆候)。周期を一つの目標値にはできない。
+  confidence: mid      # 揺れがあることは確か。周期の値は low
+
+four_foot:
+  verdict: "4' ではないと人間が判断(ファイル名のずれ)。8' に重なる 4' の有無は判定できない"
+  evidence: >
+    偶数倍音が両隣の奇数倍音より平均 +0.8〜+7.7 dB 強い(D4 +4.9, G4 +4.2 も同じ傾向)。C6 の第2倍音は約 4 セント
+    離れた 2 つの山に割れる。一方、奇数倍音にも同じくらいの割れがあり、偶数倍音だけ減衰が違うことはない。
+  confidence: low
+
+note_ending:
+  # 全ファイルで、鍵を離す音・ダンパーの音・2 回目の打鍵は見つからなかった。C4 6.2 s、C5 6.7 s、D5 3.9 s からの
+  # 急な下降は立ち上がりの音を伴わないので、編集のフェードアウトの可能性が高い。
+  damper_or_release_sound_in_recording: false
+  confidence: mid
+  consequence: "damper_touch 後の減衰時間とキーリリース音の目標は、この録音からは取れない"

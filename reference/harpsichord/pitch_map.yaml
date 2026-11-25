@@ -1,0 +1,18 @@
+# 参照音(pjcohen, Freesound pack 21464)のファイル名 → 実際に鳴っている音高の対応表
+# - 全ファイルが、ファイル名の音名より 1 オクターブ上で鳴る(A0 で pyin と FFT により確認)。
+#   人間の判断: ファイル名の付け方が 1 オクターブずれているだけ(4' ストップではない)。
+# - 元のファイル名は変えない。解析・目標値はすべて sounding_note(実際の音名)で表記する。
+# - nominal_hz_A440: 平均律 A=440 の値。解析では f0 の探索範囲を決めるためだけに使う(目標にはしない)。
+# - measured_f0_hz: A0 の解析で測った値(倍音のあてはめの f0。analysis/harpsichord_a0.py が出す値の写し)。
+files:
+  381478__pjcohen__harpsichord_c1.wav: {file_note: C1, sounding_note: C2, nominal_hz_A440: 65.406,   measured_f0_hz: 65.26}
+  381479__pjcohen__harpsichord_c2.wav: {file_note: C2, sounding_note: C3, nominal_hz_A440: 130.813,  measured_f0_hz: 130.57}
+  381476__pjcohen__harpsichord_c3.wav: {file_note: C3, sounding_note: C4, nominal_hz_A440: 261.626,  measured_f0_hz: 261.71}
+  381511__pjcohen__harpsichord_d3.wav: {file_note: D3, sounding_note: D4, nominal_hz_A440: 293.665,  measured_f0_hz: 293.49}
+  381514__pjcohen__harpsichord_e3.wav: {file_note: E3, sounding_note: E4, nominal_hz_A440: 329.628,  measured_f0_hz: 329.50}
+  381507__pjcohen__harpsichord_g3.wav: {file_note: G3, sounding_note: G4, nominal_hz_A440: 391.995,  measured_f0_hz: 391.76}
+  381477__pjcohen__harpsichord_c4.wav: {file_note: C4, sounding_note: C5, nominal_hz_A440: 523.251,  measured_f0_hz: 523.45}
+  381510__pjcohen__harpsichord_d4.wav: {file_note: D4, sounding_note: D5, nominal_hz_A440: 587.330,  measured_f0_hz: 586.68}
+  381504__pjcohen__harpsichord_e4.wav: {file_note: E4, sounding_note: E5, nominal_hz_A440: 659.255,  measured_f0_hz: 659.03}
+  381506__pjcohen__harpsichord_g4.wav: {file_note: G4, sounding_note: G5, nominal_hz_A440: 783.991,  measured_f0_hz: 784.63}
+  381482__pjcohen__harpsichord_c5.wav: {file_note: C5, sounding_note: C6, nominal_hz_A440: 1046.502, measured_f0_hz: 1045.83}
