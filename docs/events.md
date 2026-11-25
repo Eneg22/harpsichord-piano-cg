@@ -59,6 +59,14 @@
 - `damper_touch`: その鍵の音を `damper_release_s`(50 ms)で直線的に 0 にする(瞬時に切るとクリック音が出る)。
 - 値は `spec/audio/toy_voice.yaml`(すべて assumed)。
 
+## 導波管の弦(A1)の決めごと(既定の音。`--synth toy` で上の仮の音に戻せる)
+
+- 鍵 k → 弦 k(C4 + k 半音、13 本)。各弦は `src/audio/waveguide.py`、値は `spec/audio/waveguide_string.yaml`。
+- `pluck`: その弦に、弾く位置 β の三角形の初期形を 1 周期ぶん足し込む。鳴っている振動とは重ね合わせ(消さない)。
+- `damper_touch`: 1 周あたりの損失を `damper.ramp_s`(5 ms)かけて増やし、`damper.T60_s`(80 ms)で −60 dB にする。
+- `damper_lift`: 損失を同じ時間で元に戻す。起動時はダンパーが弦に乗っている状態から始める。
+- 出力の包絡が −100 dB を下回った弦は計算を止める(次の `pluck` で再開)。
+
 ## ピアノ
 
 `pluck` の代わりに `hammer_strike`(`data`: `velocity`, `contact_pos`)を `EventKind` に足して、同じ形で差し込む予定。

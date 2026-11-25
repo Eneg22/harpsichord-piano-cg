@@ -1,0 +1,78 @@
+# A1: 導波管の弦(ハプシコード 8' 1 段、1 鍵 1 弦)の音側の仕様。
+#
+# 単位: 周波数 Hz / 時間 s / 無次元は _coef / 個数は _count(src/physics/units.py の末尾で変換)。
+# 音側のパラメータはすべて Hz・秒で持ち、サンプリング周波数 fs には依存させない(フィルタは起動時に fs から設計)。
+# 各値は {value, assumed}。assumed: false は参照音の測定(analysis/targets/harpsichord_targets.yaml)が根拠。
+
+pitch:
+  a4_hz:
+    value: 440.0
+    assumed: false  # 参照音は A=440 平均律に近い(全 11 音で −3.9〜+1.4 セント。targets の tuning)。目標は平均律そのもの(人間の指示)
+  lowest_midi_count:
+    value: 60
+    assumed: false  # 鍵 0 = C4(MIDI 60)。鍵 k は半音 k 個上。13 鍵 = C4〜C5(CLAUDE.md)
+  keys_count:
+    value: 13
+    assumed: false  # 音側は 13 本の弦を用意する(物理はまだ 1 鍵。key_id 0 だけが鳴る)
+
+inharmonicity:
+  # B(f0) = B_ref · (f0 / f_ref)^exp(targets の keyboard_C4_C5.B。C4 と C5 の実測から log-log 補間, confidence high)
+  B_ref_coef:
+    value: 2.42e-5
+    assumed: false
+  f_ref_hz:
+    value: 261.71
+    assumed: false
+  exponent_coef:
+    value: 1.67
+    assumed: false
+  dispersion_enabled: true        # false で分散フィルタを外す(聞き比べ用)
+  max_sections_count:
+    value: 12
+    assumed: true   # 1 次全域通過の縦続の段数の上限。1〜この値で誤差が最小の段数を選ぶ(計算は軽い)
+  fit_up_to_hz:
+    value: 9000.0
+    assumed: true   # 分散の合わせ込みに使う倍音の上限。A0 の B のあてはめ(9000/f0 本まで)と同じ範囲にそろえた
+
+decay:
+  # 倍音の T60 は倍音の絶対周波数でほぼ決まる: T60(f) = T60_1k · (f / 1 kHz)^(−exp)
+  # (targets の keyboard_C4_C5.T60_of_partial_frequency。録音の部屋・響板を含む「録音された音の目標」。confidence mid)
+  T60_at_1khz_s:
+    value: 5.73
+    assumed: false
+  exponent_coef:
+    value: 0.75
+    assumed: false
+  loss_fir_half_order_count:
+    value: 32
+    assumed: true   # 損失フィルタ = 線形位相 FIR 65 タップ(遅れ 32 サンプルが全周波数で同じ → 音高・B を乱さない)。
+                    # 設計上の T60 の誤差(C4, 12 kHz まで, 最悪): 9 タップ 43% / 17 タップ 24% / 33 タップ 12% / 65 タップ 3.5%。
+                    # f^−0.75 は低い周波数で尖った形なので、コサイン多項式(FIR)では次数が要る。C5 でも遅延線に収まる
+  max_loop_gain_coef:
+    value: 0.99999
+    assumed: true   # 全周波数でループの利得をこれ以下に抑える(1 以上だと発散する)
+
+pluck:
+  beta_coef:
+    value: 0.12
+    assumed: true   # 弾く位置(弦長に対する比。ナット側の端から。出力 = 駒は反対の端)。参照音から推定できなかった(A0)。0.08 / 0.12 / 0.20 を聞き比べて人間が決める
+  rms_coef:
+    value: 0.02
+    assumed: true   # 1 音の最初の 1 周期の出力の RMS(鍵の強さで変えない: CLAUDE.md)。1 音のピーク約 0.09(H5 の仮の音 0.08 と同じくらい)。
+                    # 13 音を同じサンプルで同時に弾いてもピーク約 0.2(A1 の測定。クリップしない)
+  max_harmonic_hz:
+    value: 20000.0
+    assumed: true   # 初期の形(三角形)をフーリエ級数で作るときの上限(折り返し防止。fs/2 の 0.95 倍とも比べて低い方)
+
+damper:
+  T60_s:
+    value: 0.080
+    assumed: true   # damper_touch から −60 dB まで(指示の 50〜100 ms の中間)。参照音にはダンパーで止めた音が無い(A0)
+  ramp_s:
+    value: 0.005
+    assumed: true   # 損失を増やす/戻すときの切り替え時間。0 だと振幅が段になってクリック音になりうる
+
+voice:
+  silent_rel_coef:
+    value: 1.0e-5
+    assumed: true   # 出力の包絡が rms_coef のこの倍率(−100 dB)を下回った弦は計算を止める

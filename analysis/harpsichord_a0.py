@@ -51,8 +51,9 @@ NOTE_NAMES = {"c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11}
 # ---------------------------------------------------------------- 基本
 
 def note_to_midi(name: str) -> int:
-    m = re.fullmatch(r"([a-g])(\d)", name.lower())
-    return 12 * (int(m.group(2)) + 1) + NOTE_NAMES[m.group(1)]
+    # A1 で 13 鍵(C#4 など)を同じスクリプトで測るため、# を受け付ける(A0 の音名には # が無いので結果は変わらない)
+    m = re.fullmatch(r"([a-g])(#?)(\d)", name.lower())
+    return 12 * (int(m.group(3)) + 1) + NOTE_NAMES[m.group(1)] + (1 if m.group(2) else 0)
 
 
 def et_freq(midi: int, a4: float) -> float:

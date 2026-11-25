@@ -7,6 +7,8 @@ H5 から、物理のイベント(damper_lift / pluck / damper_touch)で仮の�
                                               [--no-plectrum] [--no-tongue] [--view plectrum|overview]
                                               [--mute] [--blocksize 128] [--auto] [--auto-period MS]
                                               [--audio process|thread] [--no-backtouch]
+                                              [--synth waveguide|toy]
+  --synth      waveguide(既定, A1)= 導波管の弦(src/audio/waveguide.py)/ toy = H5 の仮の音(比較用)。
   --no-backtouch  休止側のフェルト(バックタッチ)なし = H5 までの状態(休止はジョイントの可動範囲で止める。離したあと少し跳ね返る)。
                   既定は spec/harpsichord/key.yaml の back_felt.enabled。
                   見比べ方: --speed 0.05 --view overview で、離したあとの前端・ジャックの戻りをスローモーションで見る。
@@ -153,6 +155,7 @@ def main() -> None:
     ap.add_argument("--auto-period", type=float, default=None)
     ap.add_argument("--audio", choices=["process", "thread"], default="process")
     ap.add_argument("--no-backtouch", action="store_true")
+    ap.add_argument("--synth", choices=["waveguide", "toy"], default="waveguide")
     args = ap.parse_args()
     if not args.speed > 0:
         ap.error("--speed は正の数")
@@ -162,12 +165,13 @@ def main() -> None:
         # 音は物理より先に準備する(デバイス名を先に表示し、Bluetooth なら気づけるように)
         from src.audio.process import AudioProcess, AudioThread
         from src.audio.stream import DEFAULT_BLOCKSIZE, DEFAULT_LATENCY
-        from src.audio.toy_synth import load_voice_params
+        from src.audio.synths import load_synth_params
         lat = args.latency or DEFAULT_LATENCY
         lat = lat if lat in ("low", "high") else float(lat)
         cls = AudioProcess if args.audio == "process" else AudioThread
-        audio = cls(load_voice_params()[0], blocksize=args.blocksize or DEFAULT_BLOCKSIZE, latency=lat)
-        print(audio.describe())
+        # 導波管は音声プロセスの起動時にフィルタ設計と numba のコンパイルをする(初回は数秒。2 回目からはキャッシュ)
+        audio = cls(load_synth_params(args.synth), blocksize=args.blocksize or DEFAULT_BLOCKSIZE, latency=lat)
+        print(audio.describe() + f"  synth: {args.synth}")
         print("  遅れの評価は Mac 内蔵スピーカーか有線イヤホンで(Bluetooth は遅れが大きい)。")
 
     cid = p.connect(p.GUI)
@@ -372,7 +376,7 @@ def main() -> None:
         final = audio.close()
     if det is not None:
         print()
-        report_events(det, final, presses, t_start)
+        report_events(det, final, presses, t_start, args.synth)
     wall = time.perf_counter() - t_start
     cpu_pct = (time.process_time() - cpu_start) / wall * 100
     print()
@@ -387,7 +391,8 @@ def main() -> None:
         save_input_log(log_rows, tag)
 
 
-def report_events(det: KeyEventDetector, final: dict, presses: list[Press], t_start: float) -> None:
+def report_events(det: KeyEventDetector, final: dict, presses: list[Press], t_start: float,
+                  synth: str = "waveguide") -> None:
     """イベントの回数と、遅れの内訳(押した → pluck → 音が出る)を表示し、CSV に書く。
 
     物理の遅れ = pluck の t_sim − 押し始めた t_sim(シミュレーション時刻。鍵が動いて爪が弦を外れるまで)
@@ -402,8 +407,8 @@ def report_events(det: KeyEventDetector, final: dict, presses: list[Press], t_st
           f"presses {len(presses)}, rejected plucks {det.n_rejected} {dict(det.rejected)}")
     records, jump_log = final.get("records", []), final.get("jump_log", [])
     st = final.get("stats")
-    from src.audio.toy_synth import load_voice_params
-    damper_release = load_voice_params()[0].damper_release
+    from src.audio.synths import load_synth_params
+    damper_release = load_synth_params(synth).damper_release  # damper_touch から音が消えるまで [s]
     if st:
         inside, outside = dropouts_while_sounding(records, jump_log, damper_release)
         print(f"audio: callbacks {st['n_callbacks']}, underflow {st['n_underflow']}, other status {st['n_other_status']}, "

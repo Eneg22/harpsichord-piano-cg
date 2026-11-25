@@ -20,7 +20,9 @@ import sounddevice as sd
 
 from src.events.types import Event, EventKind
 
-from .toy_synth import ToySynth, VoiceParams
+from .synths import make_synth
+from .toy_synth import VoiceParams
+from .waveguide import WaveguideParams
 
 # 既定: ブロック 128 フレーム(48 kHz で 2.7 ms)+ latency "low"(デバイスが示す低遅延の値。決め打ちしない)。
 #   前提: 音声は別プロセス(src/audio/process.py、GUI の既定)。GUI の --auto で測った結果:
@@ -46,7 +48,7 @@ class LatencyRecord:
 
 
 class AudioOutput:
-    def __init__(self, params: VoiceParams, blocksize: int = DEFAULT_BLOCKSIZE, latency: str | float = DEFAULT_LATENCY,
+    def __init__(self, params: VoiceParams | WaveguideParams, blocksize: int = DEFAULT_BLOCKSIZE, latency: str | float = DEFAULT_LATENCY,
                  device: int | str | None = None):
         info = sd.query_devices(device, kind="output")
         self.device_name = info["name"]
@@ -54,7 +56,8 @@ class AudioOutput:
         self.fs = float(info["default_samplerate"])   # デバイス既定のレートを起動時に読む(CLAUDE.md)
         self.device_low_latency = float(info["default_low_output_latency"])
         self.blocksize = blocksize
-        self.synth = ToySynth(self.fs, params)
+        # 音源はパラメータの型で選ぶ(A1: 導波管 / H5: 仮の音)。導波管は numba のコンパイルをここで済ませる
+        self.synth = make_synth(self.fs, params)
         self.events: queue.SimpleQueue[Event] = queue.SimpleQueue()
         self.records: queue.SimpleQueue[LatencyRecord] = queue.SimpleQueue()  # コールバック → メイン(測定値)
         # コールバックの中で数える(int の足し算だけ)。メインスレッドからは読むだけ
@@ -62,6 +65,8 @@ class AudioOutput:
         self.n_underflow = 0       # status.output_underflow(音が途切れた)
         self.n_other_status = 0    # それ以外の status(priming など)
         self.cb_max_s = 0.0        # コールバック 1 回の処理時間の最大
+        self.cb_sum_s = 0.0        # コールバックの処理時間の合計(A1: 合成の負荷 = 合計 / 経過時間)
+        self.voices_max = 0        # 同時に鳴っていた音(弦)の数の最大
         self.cb_gap_max_s = 0.0    # コールバックの間隔の最大(GIL を待たされると延びる)
         # status だけでは途切れを取りこぼすことがある(H5 の測定: underflow 0 なのに間隔 40 ms 以上があった)ので、別に 2 つ数える
         self.n_late = 0            # 間隔が 2 ブロック分を超えたコールバック(出力バッファを使い切った可能性が高い)
@@ -102,7 +107,8 @@ class AudioOutput:
         """表示・報告用の数(別プロセスからも同じ形で返す)。"""
         return dict(n_callbacks=self.n_callbacks, n_underflow=self.n_underflow, n_other_status=self.n_other_status,
                     cb_max_s=self.cb_max_s, cb_gap_max_s=self.cb_gap_max_s, n_late=self.n_late,
-                    n_dac_jump=self.n_dac_jump, voices=self.synth.n_active, blocksize=self.blocksize, fs=self.fs)
+                    n_dac_jump=self.n_dac_jump, voices=self.synth.n_active, voices_max=self.voices_max,
+                    cb_sum_s=self.cb_sum_s, blocksize=self.blocksize, fs=self.fs)
 
     def describe(self) -> str:
         return (f"audio: '{self.device_name}' ({self.hostapi}), {self.fs:.0f} Hz, blocksize {self.blocksize} "
@@ -143,4 +149,7 @@ class AudioOutput:
             if ev.kind in (EventKind.PLUCK, EventKind.DAMPER_TOUCH):
                 self.records.put(LatencyRecord(ev.kind.value, ev.t_sim, ev.t_wall, now, t_dac))
         outdata[:, 0] = self.synth.render(frames)
-        self.cb_max_s = max(self.cb_max_s, time.perf_counter() - now)
+        self.voices_max = max(self.voices_max, self.synth.n_active)
+        dt = time.perf_counter() - now
+        self.cb_sum_s += dt
+        self.cb_max_s = max(self.cb_max_s, dt)

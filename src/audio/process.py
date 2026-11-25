@@ -22,11 +22,12 @@ import time
 from src.events.types import Event
 
 from .toy_synth import VoiceParams
+from .waveguide import WaveguideParams
 
 STATS_PERIOD_S = 0.1
 
 
-def _child(params: VoiceParams, blocksize: int, latency, ev_conn, st_conn) -> None:
+def _child(params: VoiceParams | WaveguideParams, blocksize: int, latency, ev_conn, st_conn) -> None:
     """音声プロセスの本体。"""
     from .stream import AudioOutput  # sounddevice はこのプロセスでだけ開く
 
@@ -48,18 +49,22 @@ def _child(params: VoiceParams, blocksize: int, latency, ev_conn, st_conn) -> No
             audio.post(ev)
 
     threading.Thread(target=reader, daemon=True).start()
+    def stats() -> dict:
+        # このプロセスの CPU 時間(全スレッドの合計)も送る。A1 の負荷の測定用
+        return dict(audio.stats(), proc_cpu_s=time.process_time(), wall_s=time.perf_counter())
+
     while not stop.wait(STATS_PERIOD_S):
-        st_conn.send(("stats", audio.stats()))
+        st_conn.send(("stats", stats()))
     time.sleep(0.05)  # 最後のイベントがコールバックで反映されるのを待つ
     audio.close()
-    st_conn.send(("final", dict(stats=audio.stats(), records=audio.drain_records(), late_log=audio.late_log,
+    st_conn.send(("final", dict(stats=stats(), records=audio.drain_records(), late_log=audio.late_log,
                                 jump_log=audio.jump_log)))
 
 
 class AudioProcess:
     """メインプロセス側。AudioOutput と同じように post() で渡す。"""
 
-    def __init__(self, params: VoiceParams, blocksize: int, latency):
+    def __init__(self, params: VoiceParams | WaveguideParams, blocksize: int, latency):
         ctx = mp.get_context("spawn")  # macOS の既定。fork は GUI・オーディオのライブラリと相性が悪い
         ev_recv, self._ev_send = ctx.Pipe(duplex=False)
         self._st_recv, st_send = ctx.Pipe(duplex=False)
@@ -101,7 +106,7 @@ class AudioProcess:
 class AudioThread:
     """比較用: 同じプロセスのスレッド(H5 の最初の形)。AudioProcess と同じ使い方にそろえる。"""
 
-    def __init__(self, params: VoiceParams, blocksize: int, latency):
+    def __init__(self, params: VoiceParams | WaveguideParams, blocksize: int, latency):
         from .stream import AudioOutput
         self.audio = AudioOutput(params, blocksize=blocksize, latency=latency)
         self.audio.start()
