@@ -1,4 +1,4 @@
-"""H1 GUI: スペースキーを押している間だけ鍵の前端を押す。
+"""H1/H2 GUI: スペースキーを押している間だけ鍵の前端を押す。H2 からジャック・ダンパー・弦・ジャックレールも表示する。
 
 実行:  .venv/bin/python -m src.physics.key_gui [--dt 0.001] [--seconds N] [--input latched|legacy]
                                               [--display fast|legacy] [--wait spin|sleep] [--panel] [--log]
@@ -10,7 +10,8 @@
   --panel    右側のパネル(スライダー・カメラのプレビュー)を出す。既定は出さない(理由は下)。
   --log      毎ループの入力・力・角度・時刻を tests/output/key_gui_input_log.csv に記録(遅れの切り分け用)
 画面: 赤線 = 支点の軸(y 方向)、緑の棒 = 押している間だけ前端の上に出る(力の向き)。
-ターミナル: 押す力・角度・前端の沈み量・1 ステップあたりの計算時間・実時間からの遅れを 1 行で更新表示。
+ターミナル: 押す力・角度・前端の沈み量・ジャックの上昇・ダンパーの状態(touch = 弦に触れている / LIFT = 離れている)・
+            1 ステップあたりの計算時間・実時間からの遅れを 1 行で更新表示。
 操作: スペース = 押す、↑↓ = 押す力を 10 gf ずつ変える(10〜200 gf)。--panel のときはスライダーでも変えられる。
 PyBullet 標準のキーボードショートカット(w, g, s など)は無効にしている(後の鍵盤化で A W S E D F … を使うため)。
 
@@ -28,7 +29,6 @@ CPU 使用率の目安(プロセス全体の CPU 時間 ÷ 実時間。GUI の�
 from __future__ import annotations
 
 import argparse
-import dataclasses
 import math
 import time
 
@@ -36,7 +36,8 @@ import numpy as np
 
 import pybullet as p
 
-from .key import PROJECT_ROOT, HarpsichordKey, load_params
+from .jack import build
+from .key import PROJECT_ROOT
 from .units import GRAVITY_STD
 
 SPACE = ord(" ")
@@ -107,22 +108,21 @@ def main() -> None:
     ap.add_argument("--log", action="store_true")
     args = ap.parse_args()
 
-    kp, sim, inp, _ = load_params()
-    if args.dt:
-        sim = dataclasses.replace(sim, time_step=args.dt)
-
     cid = p.connect(p.GUI)
-    # 右側のパネルは閉じない(スライダーを出すため)。描画中の再構築を止めて生成を速くする。
+    # 描画中の再構築を止めて生成を速くする。
     p.configureDebugVisualizer(p.COV_ENABLE_RENDERING, 0)
-    key = HarpsichordKey(kp, sim, cid)
+    asm, inp, _ = build(cid, time_step=args.dt)  # 鍵 + ジャック + ダンパー + 弦 + レール(H2)
+    asm.settle(0.3)  # 画面を出す前に休止位置へ落ち着かせる(ジャックの高さの基準を決める)
+    key, sim = asm.key, asm.sim
     p.configureDebugVisualizer(p.COV_ENABLE_RENDERING, 1)
     # 標準のキーボードショートカット(w=ワイヤーフレーム、g=グリッド、s=影 など)を無効にする。
     # 後の鍵盤化で A W S E D F T G Y H U J K を鍵に割り当てるので、押したときに表示が切り替わらないようにする。
     p.configureDebugVisualizer(p.COV_ENABLE_KEYBOARD_SHORTCUTS, 0)
 
     px, py, pz = key.pivot_world
-    p.resetDebugVisualizerCamera(cameraDistance=0.55, cameraYaw=0, cameraPitch=-15,
-                                 cameraTargetPosition=[px, py, pz])  # 横から見て傾きが分かる向き
+    # 横から見て、鍵の傾きとジャックの上下・ダンパーと弦が両方見える向き(ジャックの高さの半分あたりを中心にする)
+    p.resetDebugVisualizerCamera(cameraDistance=0.65, cameraYaw=0, cameraPitch=-10,
+                                 cameraTargetPosition=[px + 0.05, py, pz + 0.08])
     # 支点の軸(y 方向の赤線)。ワールドに固定の線なので一度描けばよい。
     p.addUserDebugLine([px, py - 0.03, pz], [px, py + 0.03, pz], [1, 0, 0], lineWidth=3)
     force_gf = inp.press_force / (GRAVITY_STD * 1e-3)
@@ -176,7 +176,7 @@ def main() -> None:
         f = force_gf * GRAVITY_STD * 1e-3 if pressed else 0.0
         key.set_front_force(f)
         t0 = time.perf_counter()
-        key.step()
+        asm.step()
         step_times.append(time.perf_counter() - t0)
         n += 1
 
@@ -195,8 +195,10 @@ def main() -> None:
                 cpu_recent = (cpu_now - cpu_mark[1]) / (now - cpu_mark[0]) * 100
                 cpu_mark = (now, cpu_now)
                 behind = (now - t_start) - n * dt
+                smp = asm.sample()  # 接触の問い合わせも 10 Hz のときだけ(GUI の描画待ちに当たる回数を増やさない)
+                damper = "touch" if smp.ds_contact else "LIFT "
                 print(f"\rforce {force_gf:3.0f} gf | angle {math.degrees(ang):+.3f} deg  dip {key.front_dip() * 1e3:+.2f} mm  "
-                      f"omega {om:+.3f} rad/s | step {recent.mean():.0f} us (max {recent.max():.0f}) "
+                      f"omega {om:+.3f} rad/s | jack {smp.jack_rise * 1e3:+.2f} mm  damper {damper} | step {recent.mean():.0f} us (max {recent.max():.0f}) "
                       f"/ {dt * 1e6:.0f} us  lag {max(0.0, behind) * 1e3:.0f} ms  CPU {cpu_recent:.0f}%   ",
                       end="", flush=True)
         # 以下は修正前の表示(比較用)。1/30 s ごとに GUI へ描画命令を出す

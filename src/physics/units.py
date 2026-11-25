@@ -15,12 +15,15 @@ GRAVITY_STD = 9.80665  # gf → N の換算に使う標準重力 [m/s^2]
 # (末尾, SI での係数)。長い末尾を先に照合する(_g_per_cm3 を _g より先に見るため)。
 _SUFFIXES: list[tuple[str, float]] = [
     ("_Nmm_s_per_rad", 1e-3),   # N·mm·s/rad → N·m·s/rad
+    ("_N_s_per_mm", 1e3),       # N·s/mm → N·s/m(接触の減衰など)
+    ("_N_per_mm", 1e3),         # N/mm → N/m(接触の硬さ)
     ("_mm_per_s2", 1e-3),       # mm/s^2 → m/s^2
     ("_g_per_cm3", 1e3),        # g/cm^3 → kg/m^3
     ("_mm", 1e-3),              # mm → m
     ("_gf", GRAVITY_STD * 1e-3),  # gf → N
     ("_g", 1e-3),               # g → kg
     ("_s", 1.0),                # s → s
+    ("_coef", 1.0),             # 無次元の係数(反発係数・摩擦係数)。変換しない
 ]
 
 

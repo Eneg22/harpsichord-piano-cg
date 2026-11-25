@@ -32,9 +32,11 @@ key:
   # 質量 = 密度 × 体積 = 0.53 g/cm^3 × (42.0 × 1.3 × 2.2) cm^3 ≈ 63.7 g(コードで計算する)
   # 重心は前端から 210 mm(箱の中央)= 支点より 20 mm 前。鍵だけだと前が重い → 後端荷重で戻す。
 
-# 後端に載る荷重(H2 で載るジャックの重さの代わり)。H2 でジャックに差し替えるため独立した項目にする。
+# 後端に載る荷重(H1 でジャックの重さの代わりに鍵へ固定した箱)。
+# H2 で本物のジャック(spec/harpsichord/jack.yaml)に置き換えたので無効(enabled: false = 荷重 0)。
+# 値は H1 の再現用(tests/test_key_h1.py が enabled を true に上書きして使う)に残す。
 tail_load:
-  enabled: true
+  enabled: false
   mass_g:
     value: 12
     assumed: true   # ジャック(木製+タング+プレクトラム+ダンパー)の重さの仮置き。資料未確認。
@@ -51,7 +53,31 @@ stops:
   rest_front_raise_mm:
     value: 0.0
     assumed: true   # 休止時の前端の高さ(水平からのずれ)。H1 では 0 とする。
-  # 最下点: 前端が key_dip_mm だけ下がった角度(asin(key_dip / 支点から前端までの距離))。
+  # 最下点(H2 の修正で変更): 前端の下のフェルト(front_felt)が「ばね + 減衰」で止める。
+  #   key_dip_mm は「普通に押したとき(input.press_force)の沈みの目標」で、フェルトの位置はそこから決める。
+  #   ジョイントの可動範囲(硬いストッパー)はフェルトより外側に置く予備(front_felt.backup_beyond_felt_mm)。
+
+front_felt:
+  # 前端の下のフェルト(実物では鍵の前端の下、フロントレール上の布とされる。未確認)。
+  # 実装: PyBullet の接触ではなく、毎ステップ「沈みがフェルトの位置を超えた分」からばね + 減衰の力を計算し、
+  #   支点まわりのトルクとして与える(ダンパーの布と同じ考え方)。
+  #   なぜ PyBullet の柔らかい接触(contactStiffness)を使わないか: H2 の確認で、指定した硬さと実際の硬さが合わなかった
+  #   (静的に約 4 倍硬い。docs/pybullet_notes.md 7 節)。仕様書の値がそのまま効くように自分で計算する。
+  touch_dip_mm:
+    value: 5.85
+    assumed: true   # 前端がフェルトに触れ始める沈み。50 gf で約 0.15 mm 縮んで key_dip(6 mm)で止まるように選んだ。
+  stiffness_N_per_mm:
+    value: 3.0
+    assumed: true   # フェルトの硬さの仮置き。50 gf(0.49 N)で約 0.15 mm 縮む。
+                    # 1.5 / 3 / 6 / 10 N/mm と減衰の組み合わせを比べ、50 gf で硬いストッパーに届かず、
+                    # ジャックの離れが 0.3 mm 以下になる組を選んだ(H2 修正の報告参照)。
+                    # 安定の目安: 前端で見た鍵の等価質量 m = I/r² ≈ 0.018 kg に対し k·dt²/m ≈ 0.17(1 より十分小さい)。
+  damping_N_s_per_mm:
+    value: 0.012
+    assumed: true   # 減衰の仮置き(12 N·s/m)。臨界減衰 2√(k·m) ≈ 15 N·s/m の約 0.8 倍。c·dt/m ≈ 0.67(2 未満)。
+  backup_beyond_felt_mm:
+    value: 0.5
+    assumed: false  # 設計上の値: 硬いストッパー(ジョイントの可動範囲)をフェルトの接触位置からさらに何 mm 先に置くか。
 
 damping:
   # 支点まわりの粘性減衰 τ = -c·ω。単位 N·mm·s/rad。

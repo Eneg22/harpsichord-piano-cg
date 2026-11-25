@@ -1,0 +1,130 @@
+# ハプシコード ジャック + ダンパー + ジャックレール(1鍵・C4)機構仕様書 — H2
+#
+# 単位・書式は key.yaml と同じ(キー名の末尾が単位。_coef は無次元)。SI への変換は units.py だけで行う。
+# 座標も key.yaml と同じ: 原点 = 鍵の支点、x = 鍵の長手(+x が後端側)、y = 横(鍵盤の並ぶ向き)、z = 上。
+#
+# 向きの仮定(assumed): ジャックは「鍵盤の並ぶ向き(y)に薄く、弦の向き(x)に幅広い」板とする。
+#   弦はジャックの横(+y 側)を x 方向に通り、ダンパーはジャック上部から +y へ突き出して弦の上に載る。
+#   (H3 のプレクトラムも +y へ突き出して弦の下に入る想定。実物の写真・図面では未確認)
+
+jack:
+  height_mm:
+    value: 165
+    assumed: true   # ジャックの全長。実物はおよそ 15–20 cm と言われるが未確認。弦の高さ(string.yaml)より上に頭が出る長さにした。
+  width_mm:
+    value: 13
+    assumed: true   # x 方向(弦の向き)の幅。未確認の仮置き。
+  thickness_mm:
+    value: 4.5
+    assumed: true   # y 方向(鍵盤の並ぶ向き)の厚み。隣の鍵との間に弦を通す余地が要るので薄い。未確認。
+  mass_g:
+    value: 12
+    assumed: true   # ダンパー込みの質量(damper.mass_g を含む)。H1 の後端荷重と同じにして、戻りの比較で「固定 → 接触」の違いだけを見る。
+                    # 参考: 木(密度 0.7 と仮定)だけなら 165×13×4.5 mm で約 6.8 g。実物の値は未確認。
+  from_key_tail_mm:
+    value: 10
+    assumed: true   # ジャックの中心と鍵の後端の距離(x)。H1 の後端荷重の位置と同じ。
+  guide_damping_N_s_per_mm:
+    value: 0.0
+    assumed: true   # レジスター(案内)の摩擦の代わりの粘性減衰。H2 では 0(何が効いているか分かるように)。
+  # 可動範囲(直動ジョイント)。休止は鍵の上に「接触で」載る。ジョイントの下限は休止より下に置き、通常は当たらない安全網。
+  joint_lower_mm:
+    value: -3.0
+    assumed: false  # 設計上の値(実物ではない)。休止位置(=0)より下。
+  joint_upper_mm:
+    value: 15.0
+    assumed: false  # 設計上の値。ジャックレールより上。上昇はレールの接触で止まる。
+
+damper:
+  # 布(フェルト)の小片。ジャックの上部に付ける。休止時に下面が弦の上に軽く載る。
+  # 実装: ジャックの子リンク(z 方向の直動ジョイント)+ フェルトのばね。
+  #   なぜ固定ジョイントにしないか: この PyBullet(pybullet-arm64 3.2.8)では、固定ジョイントでつないだ子リンクの
+  #   接触が解かれず、相手をすり抜ける(H2 で最小例により確認。docs/pybullet_notes.md 参照)。
+  #   ばねにする利点: 休止時の重さを鍵と弦のどちらが支えるかが剛体接触だとソルバー任せになる(不静定)が、
+  #   ばねにすると 接触力 ≈ 硬さ × 縮み で決まる。
+  height_mm:
+    value: 6
+    assumed: true   # z 方向の大きさ。未確認。
+  width_mm:
+    value: 8
+    assumed: true   # x 方向(弦に沿う向き)の長さ。未確認。
+  reach_mm:
+    value: 6
+    assumed: true   # ジャックの +y 側の面から突き出す長さ。弦(string.yaml の y)を覆うように選んだ。
+  mass_g:
+    value: 1.0
+    assumed: true   # 布と保持部の質量(ジャックの mass_g 12 g の内数)。未確認。
+                    # 軽すぎると、ばね・減衰を毎ステップの力で与える計算が不安定になる(下の stiffness のコメント)。
+  rest_overlap_mm:
+    value: 0.15
+    assumed: true   # 調整値: 休止時、ダンパーの下面を弦の衝突面より何 mm 下に置くか(この分だけ布が縮んで載る)。
+                    # H2 で 0.03 → 0.15 に変更。理由: 鍵が休止ストッパーに戻ったとき 0.046 mm(前端)跳ね返り、
+                    # ジャックが 0.037 mm 上がる。縮みがこれより小さいと、そのたびにダンパーが一瞬離れる(1 回の打鍵で 2 回離れる)。
+  felt_stiffness_N_per_mm:
+    value: 0.04
+    assumed: true   # 布の硬さの仮置き。0.04 N/mm × 0.15 mm = 6 mN ≈ 0.6 gf(ジャックの重さ 12 gf の約 5%)。
+                    # 安定条件の目安: ω·dt = √(k/m)·dt = √(40/0.001)·0.001 = 0.2(2 より十分小さい)。
+  felt_damping_N_s_per_mm:
+    value: 0.00025
+    assumed: true   # 布の減衰の仮置き。0.25 N·s/m は臨界減衰 2√(km) = 0.4 N·s/m の約 0.63 倍。
+                    # c·dt/m = 0.25(陽的に与える減衰が発散しない目安 < 2)。
+  felt_travel_mm:
+    value: 1.0
+    assumed: false  # 設計上の値: 布が縮める上限(直動ジョイントの可動範囲)。休止時は約 0.15 mm 縮む。
+
+rail:
+  # ジャックレール(ジャックの上昇を止める棒)。下面にフェルトを貼る。
+  # 配置: 鍵の前端がフェルト(key.yaml の front_felt)に触れ始めたとき、ジャックの頭とレールのフェルトの間が clearance。
+  #   普通に押すと鍵のフェルトがさらに縮み、ジャックが約 clearance だけ上がって、レールのフェルトに軽く当たる。
+  # 実装: 前端のフェルトと同じく、毎ステップ「ジャックの頭がフェルトの面を超えた分」からばね + 減衰の力を計算し、
+  #   ジャックの直動ジョイントに与える。その上(フェルトの厚みの分だけ上)に硬いレール(PyBullet の剛体接触)を予備として置く。
+  clearance_mm:
+    value: 0.3
+    assumed: true   # 未確認の仮置き(H2 の修正で 1.5 → 0.3)。
+  felt_thickness_mm:
+    value: 1.5
+    assumed: true   # フェルトの厚み = 硬いレールに届くまでに縮める量。未確認。
+  felt_stiffness_N_per_mm:
+    value: 8.0
+    assumed: true   # 仮置き。安定の目安: ジャック単体(12 g)で k·dt²/m ≈ 0.67(1 未満にする。超えると毎ステップ力を与える計算が発散しやすい)。
+  felt_damping_N_s_per_mm:
+    value: 0.008
+    assumed: true   # 仮置き(8 N·s/m)。臨界減衰 2√(k·m) ≈ 19.6 N·s/m の約 0.4 倍。c·dt/m ≈ 0.67。
+  thickness_mm:
+    value: 10
+    assumed: true   # z 方向の厚み(見た目と衝突用)
+  depth_mm:
+    value: 20
+    assumed: true   # x 方向の奥行き
+  length_mm:
+    value: 40
+    assumed: true   # y 方向の長さ(1 鍵分を覆う。13 鍵では全体に延ばす)
+
+contact:
+  # Bullet の組み合わせ規則: 2 物体の反発係数・摩擦係数は「積」になる(btManifoldResult の既定)。
+  # 相手側(鍵・弦・レール)にも同じ値を設定するので、実際に効く値はここの値の 2 乗。
+  # 例: 摩擦 0.5 × 0.5 = 0.25。
+  key_jack:
+    restitution_coef:
+      value: 0.0
+      assumed: true   # 実物の鍵の後端/ジャックの下には布や革が付くとされる(未確認)。跳ね返りなしとした。
+    lateral_friction_coef:
+      value: 0.5
+      assumed: true   # 木と布の摩擦の仮置き(効く値 0.25)。鍵の後端は円弧で動くので、ジャックの下で少し滑る(数十 µm)。
+    # 接触の硬さ・減衰は指定しない(Bullet 既定の剛体接触 = 拘束で解く)。
+    # 理由: 柔らかいばねにすると、休止位置が重さで沈み、ジャックの高さの基準がずれるため。
+  damper_string:
+    restitution_coef:
+      value: 0.0
+      assumed: true   # 布は跳ねない
+    lateral_friction_coef:
+      value: 0.5
+      assumed: true   # 仮置き。ダンパーは上下に動くだけなので影響は小さい。
+    # 接触自体は剛体(既定)。柔らかさは damper の felt ばねで持たせる。
+  jack_rail:   # 硬いレール(予備)との接触
+    restitution_coef:
+      value: 0.0
+      assumed: true   # 実物のレール下面には布が貼られるとされる(未確認)。跳ね返りなし。
+    lateral_friction_coef:
+      value: 0.5
+      assumed: true

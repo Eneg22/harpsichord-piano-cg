@@ -56,6 +56,8 @@ def force_profile(tc: float, f: float, ramp: float, hold: float) -> float:
 
 def run_cycles(n_cycles: int = N_CYCLES, time_step: float | None = None) -> RunResult:
     kp, sim, inp, _ = load_params()
+    # H2 で仕様書の後端荷重は無効にした(本物のジャックに置き換え)。H1 の再現のため、ここでだけ有効に戻す。
+    kp = dataclasses.replace(kp, tail_enabled=True)
     if time_step is not None:
         sim = dataclasses.replace(sim, time_step=time_step)
     cid = p.connect(p.DIRECT)  # ヘッドレス(画面なし)。GUI より速く、決まった動きを再現できる
