@@ -1,0 +1,17 @@
+# 音色調整ツール(tools/tone_tuner.py)のプリセット。人間が聴感で決めた値(2026-11-26)。spec の既定値に反映済み
+name: human_v1
+saved: 2026-11-26
+note: C4
+params:
+  four_ft_on: true
+  four_ft_db: -2.0
+  four_ft_beta: 0.405
+  four_ft_T60: 1.35
+  beta8: 0.15
+  low_db: -0.5
+  sb527: 1.9
+  sb1117: 0.7
+  hi6k: 2.0
+  hi85: -4.5
+  scrape: 0.4
+  mech_db: 0.0

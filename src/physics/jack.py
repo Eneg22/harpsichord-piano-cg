@@ -547,8 +547,29 @@ class KeyJackAssembly:
         out = SimpleNamespace(front_dip=self.key.front_dip(), jack_rise=self.jack_bottom_rest_z + q - self.jack_rest_z,
                               jack_vel=v,
                               ds_contact=self._normal_force(self.string, self.jack, -1, DAMPER_LINK) > FORCE_EPS)
+        out.__dict__.update(self.felt_fields(q, v))
         if self.pp is not None:
             out.__dict__.update(self.plectrum_fields())
+        return out
+
+    def felt_fields(self, q: float | None = None, v: float | None = None) -> dict[str, float]:
+        """A4: 3 つのフェルトの縮み [m](正 = 当たっている)と、縮む向きの速さ [m/s](機構音のイベント用)。
+
+        フェルトの力は自分で計算しているので(PyBullet の接触ではない)、縮みも同じ式で求まる。接触の問い合わせは要らない。
+          key_felt:  前端の沈み − 触れ始める沈み(key.yaml の front_felt)
+          rail_felt: ジャックの頭 − レールのフェルトの面
+          back_felt: 後端の下がり(バックタッチ。休止時は予圧の分だけ正)
+        """
+        if q is None:
+            q, v = self.jack_state()
+        kp = self.key.kp
+        ang, om = self.key.joint_state()
+        r_f, r_b = kp.pivot_from_front, kp.back_r
+        out = dict(key_felt_comp=r_f * math.sin(ang) - kp.felt_touch_dip, key_felt_rate=r_f * math.cos(ang) * om,
+                   rail_felt_comp=self.jack_bottom_rest_z + q + self.jp.height - self.rail_felt_z, rail_felt_rate=v)
+        if kp.back_enabled:
+            out.update(back_felt_comp=self.key.back_rest_comp + r_b * (math.sin(kp.rest_angle) - math.sin(ang)),
+                       back_felt_rate=-r_b * math.cos(ang) * om)
         return out
 
     def sample(self) -> Sample:

@@ -23,11 +23,13 @@ _SUFFIXES: list[tuple[str, float]] = [
     ("_GPa", 1e9),              # GPa → Pa(ヤング率)
     ("_deg", math.pi / 180),    # 度 → rad
     ("_mm_per_s2", 1e-3),       # mm/s^2 → m/s^2
+    ("_mm_per_s", 1e-3),        # mm/s → m/s(機構音の基準の速さ)
     ("_g_per_cm3", 1e3),        # g/cm^3 → kg/m^3
     ("_mm", 1e-3),              # mm → m
     ("_gf", GRAVITY_STD * 1e-3),  # gf → N
     ("_g", 1e-3),               # g → kg
     ("_hz", 1.0),               # Hz → Hz(音の設定。変換しない)
+    ("_db", 1.0),               # dB(音の利得。変換しない)
     ("_s", 1.0),                # s → s
     ("_coef", 1.0),             # 無次元の係数(反発係数・摩擦係数)。変換しない
     ("_count", 1.0),            # 個数(音の同時発音数など)。変換しない

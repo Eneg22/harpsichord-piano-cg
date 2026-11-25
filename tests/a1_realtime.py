@@ -1,6 +1,6 @@
 """A1: 別プロセスの音声で 13 音を同時に鳴らし、CPU 使用率と途切れを測る(実際にスピーカーから音が出る)。
 
-実行:  .venv/bin/python tests/a1_realtime.py [--synth waveguide|a1|toy] [--rounds 3] [--hold 4.0]
+実行:  .venv/bin/python tests/a1_realtime.py [--synth waveguide|8ft|a4|a5|a3|a2|a1|toy] [--rounds 3] [--hold 4.0]
 手順: 起動 → 1 s 無音 → 13 鍵に damper_lift + pluck を同時に送る → hold 秒鳴らす → damper_touch → 1 s …を rounds 回。
 測るもの(音声プロセスが 10 Hz で送る統計から):
   CPU 使用率 = 音声プロセスの CPU 時間(全スレッド)の増分 / 実時間の増分(1 コア = 100%)
@@ -25,10 +25,10 @@ from src.events.types import Event, EventKind  # noqa: E402
 N_KEYS = 13
 
 
-def send_all(audio: AudioProcess, kind: EventKind) -> None:
+def send_all(audio: AudioProcess, kind: EventKind, **data) -> None:
     now = time.perf_counter()
     for k in range(N_KEYS):
-        audio.post(Event(kind, 0.0, now, k, 0))
+        audio.post(Event(kind, 0.0, now, k, 0, data))
 
 
 def wait_stats(audio: AudioProcess, seconds: float) -> dict:
@@ -48,7 +48,7 @@ def load(a: dict, b: dict) -> tuple[float, float]:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--synth", choices=["waveguide", "a1", "toy"], default="waveguide")
+    ap.add_argument("--synth", choices=["waveguide", "8ft", "a4", "a5", "a3", "a2", "a1", "toy"], default="waveguide")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--hold", type=float, default=4.0)
     args = ap.parse_args()
@@ -64,6 +64,9 @@ def main() -> None:
     for r in range(args.rounds):
         send_all(audio, EventKind.DAMPER_LIFT)
         send_all(audio, EventKind.PLUCK)
+        # A4: 機構音も同時に(押す力 ×4 の速さ。物理では pluck の 3〜4 ms 後)
+        send_all(audio, EventKind.KEY_BOTTOM, speed_mm_s=857.0)
+        send_all(audio, EventKind.JACK_RAIL, speed_mm_s=685.0)
         a = wait_stats(audio, 0.3)          # 13 音が鳴り始めたところ
         b = wait_stats(audio, args.hold - 0.3)
         cpu, dsp = load(a, b)
@@ -71,6 +74,7 @@ def main() -> None:
         print(f"round {r + 1}: 13 notes sounding (voices now {b['voices']}, max {b['voices_max']}): "
               f"CPU {cpu:.1f}% , synth {dsp:.2f}% of real time, callback max {b['cb_max_s'] * 1e3:.2f} ms")
         send_all(audio, EventKind.DAMPER_TOUCH)
+        send_all(audio, EventKind.KEY_REST, speed_mm_s=100.0)
         wait_stats(audio, 1.0)
     final = audio.close()
     st = final.get("stats", {})

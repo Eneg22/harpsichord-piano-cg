@@ -16,6 +16,10 @@ class EventKind(str, Enum):
     PLUCK = "pluck"                # 爪が弦を外れた瞬間(音を始める)
     DAMPER_TOUCH = "damper_touch"  # ダンパーが弦に再び触れた(音を止める)
     PASS_DOWN = "pass_down"        # 下りで爪が弦を通過した(記録用。音には使わない)
+    # A4: 機構の接触(当たり始めた瞬間。data に当たる速さ speed_mm_s)。音は機構音(src/audio/mechanism.py)
+    KEY_BOTTOM = "key_bottom"      # 鍵の前端が最下点のフェルトに当たった(押したとき)
+    JACK_RAIL = "jack_rail"        # ジャックの頭がジャックレールのフェルトに当たった
+    KEY_REST = "key_rest"          # 鍵の後端がバックタッチのフェルトに当たった(離したとき)
 
 
 @dataclass(frozen=True, slots=True)

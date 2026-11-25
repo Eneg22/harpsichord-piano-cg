@@ -38,7 +38,9 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import eval_waveguide_a1 as e1  # noqa: E402  (A1 と同じ鳴らし方・聞き比べの整え方を使う)
 from analysis import harpsichord_a0 as a0  # noqa: E402
-from src.audio.waveguide import load_waveguide_params, midi_name, polarizations, render_offline  # noqa: E402
+from src.audio.waveguide import midi_name, polarizations, render_offline  # noqa: E402
+
+load_waveguide_params = e1.load_waveguide_params   # A3 以降も A2 の評価は A2 の音で行う
 from src.events.types import EventKind  # noqa: E402
 
 FS = e1.FS

@@ -42,19 +42,34 @@ A2: うなりと 2 段の減衰(spec の beating)。1 鍵に上のループを 2
 - 特定の倍音だけに 2 次共振器を足す方式は採らなかった。A0 の周期が低い倍音でほぼ 1/n で、2 本の導波管なら
   パラメータ 1 つ(beat)でその形が出る。共振器は倍音ごとに周波数・減衰・振幅が要り、2 段の減衰も別に作る必要がある。
 
+A3: 弾き始めの音と高い倍音(spec の attack と decay.T60_hf_*。--synth a2 で外せる)。
+- 励振を「くし形 × 積分器」のフィルタで作る(_excitation_modal)。非調和な倍音にも狙いの強さが入る。
+  三角形に鋭いパルス(2.5 kHz より上で 6 dB/オクターブ明るい成分、10 kHz で低域通過)を足す。
+- こすれ音: 帯域通過の雑音の短い音。既定は (b) 弦の中(積分して励振に足す)。(a) 弦の外(カーネルの dry)も選べる。
+- 6 kHz より上の倍音の T60 を少し長くする(参照音の測定。13.5 kHz で 1.25 倍)。
+- 奇数番目の鍵の極性を反転する(同じサンプルで和音を弾いたときに立ち上がりの山が重なるのを防ぐ)。
+
+A4: 機構音(src/audio/mechanism.py。spec の mechanism。--synth a5 で外せる)。物理の接触イベントで鳴らし、body_sources から
+  響板に通す。4' の弦(FourFootRank。spec の four_foot。試作で既定ではない。--synth 4ft)。
+A5: 響板(src/audio/soundboard.py。spec の soundboard。--synth a3 で外せる)。全鍵の出力の和に、共鳴 6 個の
+  縦続フィルタを 1 回かける。弦以外の音源(A4 の機構音)は body_sources から同じ入口に足す。
+
 合成のループは numba(_render_kernel)。handle() は状態の数値を書き換えるだけ(コールバックの中で配列を作らない)。
 フィルタの設計(scipy)は起動時に 1 回だけ。
 """
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 from numba import njit
 from scipy.optimize import minimize_scalar
+from scipy.signal import butter, lfilter, sosfilt
 
+from src.audio.mechanism import MechanismParams, MechanismSource, MechSound
+from src.audio.soundboard import Soundboard, SoundboardParams
 from src.events.types import Event, EventKind
 from src.physics.key import PROJECT_ROOT
 from src.physics.units import load_spec
@@ -102,6 +117,29 @@ class WaveguideParams:
     fast_order: float = 4.0
     seed: int = 2026
     mix_scale: float = 1.0        # 聞き比べ用(弱め/強め)。mix に掛ける。spec には書かない
+    # A3: 弾き始め(spec の attack。説明は _excitation_modal)
+    exc_method: str = "fourier"   # "fourier" = A1/A2 の三角形(フーリエ級数)/ "modal" = A3 のフィルタで作る励振
+    leak_coef: float = 0.25       # 積分器の漏れの周波数(f0 に対する比)
+    pulse_cross_hz: float = 0.0   # 鋭いパルスが三角形と同じ強さになる周波数(0 = パルスなし)
+    pulse_lp_hz: float = 0.0      # パルスの上の端(2 次の低域通過。0 = なし)
+    noise_mode: str = "off"       # こすれ音: "off" / "out"(a: 弦の外で出力に足す)/ "in"(b: 弦の中に入れる)
+    noise_level: float = 0.0       # こすれ音の包絡のピークの RMS(rms_coef に対する比)
+    noise_lo_hz: float = 1000.0
+    noise_hi_hz: float = 12000.0
+    noise_rise_s: float = 0.001
+    noise_decay_s: float = 0.015  # 包絡の時定数(振幅が 1/e になる時間)
+    noise_seed: int = 3
+    alternate_polarity: bool = False   # A3: 奇数番目の鍵の出力の極性を反転する(下の design_string の説明)
+    soundboard: SoundboardParams = SoundboardParams()   # A5: 響板(src/audio/soundboard.py)
+    mech: MechanismParams = MechanismParams()          # A4: 機構音(src/audio/mechanism.py)
+    four_ft_db: float | None = None   # 4' の弦の音量(8' に対する dB)。None = 4' なし(既定)。下の FourFootRank
+    four_ft_fir_half: int = 16        # 4' の弦の損失フィルタの半分の次数(下の FourFootRank の説明)
+    # 音色調整ツール(tools/tone_tuner.py)用。spec には書かない。既定値では音は変わらない
+    four_ft_beta: float | None = None  # 4' の弦の弾く位置(None = 8' と同じ beta)
+    four_ft_T60_scale: float = 1.0     # 4' の弦の T60 の倍率(T60_1k と低い倍音の fast_T60 に掛ける)
+    low_partial_db: float = 0.0        # 8' の低い倍音(第 1〜3)の強さ。励振に低域シェルフ(下の _low_shelf)をかける
+    T60_hf_knee: float = 0.0      # A3: これより上の倍音の T60 を (f/knee)^hf_exp 倍にする(0 = 補正なし = A1/A2)
+    T60_hf_exp: float = 0.0
 
     @property
     def damper_release(self) -> float:
@@ -115,7 +153,11 @@ class WaveguideParams:
         return self.B_ref * (f0 / self.B_f_ref) ** self.B_exp
 
     def T60(self, f: np.ndarray | float):
-        return self.T60_1k * (np.asarray(f) / 1000.0) ** (-self.T60_exp)
+        f = np.asarray(f)
+        T = self.T60_1k * (f / 1000.0) ** (-self.T60_exp)
+        if self.T60_hf_knee > 0 and self.T60_hf_exp != 0:
+            T = T * np.maximum(f / self.T60_hf_knee, 1.0) ** self.T60_hf_exp   # A3: 高い倍音の補正(spec の decay)
+        return T
 
 
 def load_waveguide_params(path: str | Path = WAVEGUIDE_SPEC, **override) -> tuple[WaveguideParams, list[str]]:
@@ -128,7 +170,7 @@ def load_waveguide_params(path: str | Path = WAVEGUIDE_SPEC, **override) -> tupl
         max_sections=int(ih["max_sections"]), disp_fit_hz=ih["fit_up_to"],
         T60_1k=dc["T60_at_1khz"], T60_exp=dc["exponent"], fir_half=int(dc["loss_fir_half_order"]),
         max_loop_gain=dc["max_loop_gain"],
-        beta=pl["beta"], rms=pl["rms"], max_harmonic_hz=pl["max_harmonic"],
+        beta=pl["beta"], rms=pl["rms"], max_harmonic_hz=pl["max_harmonic"], low_partial_db=pl.get("low_partials", 0.0),
         damper_T60=dm["T60"], damper_ramp=dm["ramp"], silent_rel=vo["silent_rel"])
     bt = si.get("beating")
     if bt is not None:
@@ -136,7 +178,65 @@ def load_waveguide_params(path: str | Path = WAVEGUIDE_SPEC, **override) -> tupl
                     mix_spread=bt["mix_spread"], B_spread=bt["B_spread"], fast_T60=bt["fast_T60"],
                     fast_T60_spread=bt["fast_T60_spread"], slow_T60_scale=bt["slow_T60_scale"], fast_knee=bt["fast_knee"],
                     fast_order=bt["fast_knee_order"], seed=int(bt["seed"]))
+    if "T60_hf_knee" in dc:
+        p = replace(p, T60_hf_knee=dc["T60_hf_knee"], T60_hf_exp=dc["T60_hf_exponent"])
+    at = si.get("attack")
+    if at is not None:
+        sc = at["scrape"]
+        mode = str(override.get("noise_mode", sc["mode"]))
+        nz = sc.get(mode, sc["in"])        # 方式ごとの値(off のときは使わない)
+        p = replace(p, exc_method=str(at["method"]), leak_coef=at["leak"], pulse_cross_hz=at["pulse_cross"],
+                    pulse_lp_hz=at["pulse_lowpass"], noise_mode=mode, noise_level=nz["level"],
+                    noise_lo_hz=nz["band_low"], noise_hi_hz=nz["band_high"], noise_rise_s=nz["rise"],
+                    noise_decay_s=nz["decay"], noise_seed=int(sc["seed"]),
+                    alternate_polarity=bool(at["alternate_polarity"]))
+    sb = si.get("soundboard")
+    if sb is not None:
+        r = sb["resonances"]
+        p = replace(p, soundboard=SoundboardParams(enabled=bool(sb["enabled"]), freqs_hz=tuple(r["freqs"]),
+                                                   q=tuple(r["q"]), gains_db=tuple(r["gains"]),
+                                                   output_gain_db=sb["output_gain"]))
+    mc = si.get("mechanism")
+    if mc is not None:
+        snd = []
+        for name, d in mc["sounds"].items():
+            snd.append((name, MechSound(level_db=d["level"], speed_dependent=bool(d["speed_dependent"]),
+                                        contact_s=d["contact"], modes_hz=tuple(d["modes"]), T60_s=tuple(d["T60"]),
+                                        amps_db=tuple(d["amps"]), noise_db=d["noise"], noise_lo_hz=d["noise_low"],
+                                        noise_hi_hz=d["noise_high"], noise_decay_s=d["noise_decay"])))
+        p = replace(p, mech=MechanismParams(enabled=bool(mc["enabled"]), ref_speed=mc["ref_speed"],
+                                            speed_exp=mc["speed_exponent"], max_gain=mc["max_gain"],
+                                            key_spread=mc["key_spread"], seed=int(mc["seed"]),
+                                            ir_len_s=mc["shape_length"], sounds=tuple(snd)))
+    ff = si.get("four_foot")
+    if ff is not None:
+        p = replace(p, four_ft_fir_half=int(ff["loss_fir_half_order"]), four_ft_beta=ff.get("beta"),
+                    four_ft_T60_scale=ff.get("T60_scale", 1.0))
+        if ff["enabled"]:
+            p = replace(p, four_ft_db=ff["level"])
     return replace(p, **override), assumed
+
+
+# 4' だけを外す(--synth 8ft。聞き比べ用)
+NO_4FT_OVERRIDE = dict(four_ft_db=None)
+
+# A4 の標準(人間の聴感調整 human_v1 の前)に戻すための差し替え(--synth a4)。
+# human_v1 で spec の値を変えたので、前の値をここに残す(A1〜A5 に戻すときも、この上に重ねる)
+A4_SOUNDBOARD = SoundboardParams(enabled=True, freqs_hz=(527.0, 1117.0, 1592.0, 3990.0, 6810.0, 11146.0),
+                                 q=(4.78, 5.39, 6.00, 1.02, 4.59, 6.00), gains_db=(3.2, 1.7, -3.2, -3.3, -6.9, -4.2),
+                                 output_gain_db=1.0)
+A4_OVERRIDE = dict(beta=0.12, low_partial_db=0.0, soundboard=A4_SOUNDBOARD, four_ft_db=None, four_ft_beta=None,
+                   four_ft_T60_scale=1.0)
+
+# A5 の音に戻すための差し替え(--synth a5)。機構音を外す
+A5_OVERRIDE = dict(A4_OVERRIDE, mech=MechanismParams())
+
+# A3 の最終版に戻すための差し替え(--synth a3)。響板を外す
+A3_OVERRIDE = dict(A5_OVERRIDE, soundboard=SoundboardParams())
+
+# A2 の音に戻すための差し替え(--synth a2)。A3 で足したものをすべて外す
+A2_OVERRIDE = dict(exc_method="fourier", pulse_cross_hz=0.0, pulse_lp_hz=0.0, noise_mode="off", T60_hf_knee=0.0,
+                   T60_hf_exp=0.0, alternate_polarity=False, **A3_OVERRIDE)
 
 
 # ====================================================================== 設計(起動時に 1 回。numpy / scipy)
@@ -166,7 +266,7 @@ class StringDesign:
     ap_a: float               # 分散の 1 次全域通過の係数
     ap_k: int                 # 段数(0 = 分散なし)
     rho_damped: float         # ダンパーが乗っているときの 1 周あたりの利得
-    exc: np.ndarray           # 励振(1 周期ぶんの変位の波)
+    exc: np.ndarray           # 励振(ループに足す変位の波。A2: 1 周期ぶん、A3: 数十 ms)
     gain: float               # 出力の倍率(最初の 1 周期の RMS = rms_coef)
     loop_len: float           # 第 1 倍音での 1 周の遅れ [サンプル] = fs / f_1
     partial_n: np.ndarray     # 報告用: 倍音番号
@@ -175,6 +275,7 @@ class StringDesign:
     partial_T60: np.ndarray   # 設計上の T60 [s](フィルタの応答から)
     partial_T60_target: np.ndarray
     max_gain: float           # 全周波数での損失 FIR の最大利得(< 1 なら安定)
+    dry: np.ndarray = field(default_factory=lambda: np.zeros(0))   # A3: 弦の外で出力に足す音(出力の単位)
     weight: float = 1.0       # A2: 出力の重み(V = 1/(1+mix), H = mix/(1+mix))。gain に掛け込み済み
     pol: str = "-"            # A2: "V" / "H" / "-"(A1 の 1 本)
     shift_hz: float = 0.0     # A2: 第 1 倍音を目標からずらした量 [Hz]
@@ -303,6 +404,70 @@ def _excitation(fs, f0, beta, p: WaveguideParams):
     return s
 
 
+def _excitation_modal(fs, f0, beta, p: WaveguideParams):
+    """A3: 弾く位置のくし形 × 漏れのある積分器 2 段 を、インパルスに掛けて作る励振(数 ms〜数十 ms の波形)。
+
+    なぜ: A2 の励振(_excitation)は「整数倍の倍音 n·f0」のフーリエ級数を 1 周期だけ足す。弦のループは非調和
+      (f_n = n f0 √(1 + B n²))なので、高い倍音ほど励振の周波数とずれる(C4 の第 35 倍音で約 f0/2)。
+      1 周期だけの励振のスペクトルは隣の倍音の係数の補間になり、くし形の符号の交代で打ち消し合う
+      → 第 30〜40 倍音より上がほとんど鳴らなかった(A3 の診断。C4 で 10 kHz 以上が参照音より 13 dB 低い)。
+    ここでは励振を「連続なスペクトル D(f) を持つフィルタ」で作る。ループの固有振動は、自分の周波数 f_n で
+      D(f_n) を受け取るので、非調和でも各倍音に狙いどおりの強さが入る。
+      D(f) = |1 − e^{−j2πf·βT}| · |I(f)|²,  I = 1 / (1 − r z⁻¹)(T = 1/f0)
+      くし形: 弾く位置 β で弦を押すと、反対向きの 2 つの波が βT ずれてループを回る(|sin(πfβT)|)。
+      積分器 2 段: f ≫ f_leak で 1/f²(三角形の変位 b_n ∝ sin(nπβ)/n² と同じ傾き)。
+      漏れ r = exp(−2π·leak·f0/fs): 直流で発散させないため。第 1 倍音の強さは 1/(1 + leak²) 倍(0.25 で −0.3 dB)。
+    鋭いパルス(pulse_cross_hz > 0): 同じくし形 × 積分器 1 段 × 低域通過 P を、三角形に足す。
+      D(f) = |comb| · |I| · |I + κ P|,  κ = fs / (2π f_x)(f_x = pulse_cross_hz で |I| = κ)。
+      f_x より上では変位が 1/f(出力では平ら)になり、低域通過 P(pulse_lp_hz)より上で再び下がる。
+      I(位相 −90°)と κP(0°)は直交して足されるので、f_x で打ち消し合わない(+3 dB で滑らかにつながる)。
+      意味づけ: 爪が弦を離す瞬間の角の鋭さ・弦の局所的な速い動きを、まとめて「三角形より明るい成分」として表す
+      パラメトリックな近似(物理の導出ではない。値は参照音のスペクトルに合わせる)。
+    """
+    M = max(1, int(round(beta * fs / f0)))           # くし形の遅れ βT [サンプル]
+    r = math.exp(-2 * math.pi * p.leak_coef * f0 / fs)
+    n_len = int(math.ceil(math.log(1e-7) / math.log(r))) + M + 2   # 2 段の積分の尾が 1e-7 程度になるまで
+    c = np.zeros(n_len)
+    c[0], c[M] = 1.0, -1.0
+    ci = lfilter([1.0], [1.0, -r], c)                 # くし形 × I
+    x = lfilter([1.0], [1.0, -r], ci)                 # くし形 × I²(三角形)
+    if p.pulse_cross_hz > 0:
+        kappa = fs / (2 * math.pi * p.pulse_cross_hz)
+        pulse = ci
+        if 0 < p.pulse_lp_hz < 0.45 * fs:
+            pulse = sosfilt(butter(2, p.pulse_lp_hz, "low", fs=fs, output="sos"), ci)
+        x = x + kappa * pulse
+    return x
+
+
+def _scrape_noise(fs, key, p: WaveguideParams):
+    """A3: こすれ音(出力の単位)。帯域通過した白色雑音 × 包絡(立ち上がり rise、時定数 decay の指数減衰)。
+
+    雑音は鍵ごとに固定(seed と鍵の番号)。毎回同じ音になるが、コールバックの中で乱数を作らずに済む。
+    包絡のピークでの RMS = noise_level · rms_coef。
+    """
+    n = int(math.ceil((p.noise_rise_s + 9.2 * p.noise_decay_s) * fs))   # 包絡が 1e-4 になるまで
+    rng = np.random.default_rng([p.noise_seed, p.lowest_midi + key])
+    hi = min(p.noise_hi_hz, 0.45 * fs)
+    w = sosfilt(butter(2, [p.noise_lo_hz, hi], "bandpass", fs=fs, output="sos"), rng.standard_normal(n + 2048))[2048:]
+    w /= np.sqrt(np.mean(w ** 2))
+    t = np.arange(n) / fs
+    nr = max(1, int(p.noise_rise_s * fs))
+    env = np.exp(-np.maximum(t - p.noise_rise_s, 0.0) / p.noise_decay_s)
+    env[:nr] = 0.5 - 0.5 * np.cos(np.pi * np.arange(nr) / nr)
+    return w * env * p.noise_level * p.rms
+
+
+def _periodize(x, period):
+    """x を周期 period(サンプル、整数に丸める)で畳む = 調和なループが 1 周目に持つ波形の近似。"""
+    n = int(round(period))
+    out = np.zeros(n)
+    for i in range(0, len(x), n):
+        seg = x[i:i + n]
+        out[:len(seg)] += seg
+    return out
+
+
 def design_string(fs: float, key: int, p: WaveguideParams, pol: Polarization | None = None) -> StringDesign:
     pol = pol or Polarization("-", 0.0, 1.0, None, 1.0, 1.0)
     f0 = p.f0(key)
@@ -333,15 +498,58 @@ def design_string(fs: float, key: int, p: WaveguideParams, pol: Polarization | N
                 return T
             return 6.907755 / (6.907755 / T + (6.907755 / _x) * w)
     fir, T60_d, T60_t, gmax = _design_loss_fir(fs, f_real, n, half, p, T60_fn)
-    exc = _excitation(fs, f0, p.beta, p)
-    dexc = np.diff(exc, prepend=0.0)
-    gain = p.rms / float(np.sqrt(np.mean(dexc ** 2))) * pol.weight
+    if p.exc_method == "modal":
+        exc = _excitation_modal(fs, f0, p.beta, p)
+        per = _periodize(exc, fs / f0)     # 最初の 1 周期に近い形(調和とみなして周期で畳む)。音量の基準に使う
+    else:
+        exc = _excitation(fs, f0, p.beta, p)
+        per = exc
+    dexc = np.diff(per, prepend=per[-1])
+    g0 = p.rms / float(np.sqrt(np.mean(dexc ** 2)))     # 鍵全体の出力の倍率(重みを掛ける前)
+    sign = -1.0 if (p.alternate_polarity and key % 2) else 1.0
+    gain = g0 * pol.weight * sign
+    dry = np.zeros(0)
+    if p.noise_mode != "off" and p.noise_level > 0:
+        nz = _scrape_noise(fs, key, p)
+        if p.noise_mode == "out":
+            # (a) 弦の外: 出力に直接足す。1 鍵の 1 本目の導波管にだけ持たせる(鍵で 1 回だけ鳴る)
+            if pol.pol in ("-", "V"):
+                dry = nz * sign
+        elif p.noise_mode == "in":
+            # (b) 弦の中: 出力の差分と倍率を戻した形(積分 / g0)でループに足す。ループを通らなければ
+            #   出力 Σ weight·g0·diff(x) = nz になる量。実際はループの共振で倍音の位置が強まり、倍音の T60 で残る
+            x_in = np.cumsum(nz) / g0
+            m = max(len(exc), len(x_in))
+            exc = np.pad(exc, (0, m - len(exc))) + np.pad(x_in, (0, m - len(x_in)))
+        else:
+            raise ValueError(f"noise_mode {p.noise_mode!r}")
+    if p.low_partial_db != 0.0:
+        # 低い倍音だけの強さの調整(音色調整ツール用)。g0 を決めた後にかけるので、高い倍音の大きさは変わらない
+        exc = _low_shelf(exc, fs, LOW_SHELF_N * f0, p.low_partial_db)
     rho_d = 10.0 ** (-3.0 / (f0 * p.damper_T60))
     return StringDesign(key=key, name=midi_name(p.lowest_midi + key), f0=f0, B=B, fs=fs, n_int=n_int, d_frac=d,
                         thiran_a=th_a, fir=fir, ap_a=ap_a, ap_k=ap_k, rho_damped=rho_d, exc=exc, gain=gain,
                         loop_len=fs / f_t[0], partial_n=n, partial_f=f_real, partial_f_target=f_t,
                         partial_T60=T60_d, partial_T60_target=T60_t, max_gain=gmax,
-                        weight=pol.weight, pol=pol.pol, shift_hz=pol.shift_hz)
+                        weight=pol.weight, pol=pol.pol, shift_hz=pol.shift_hz, dry=dry)
+
+
+LOW_SHELF_N = 3.5     # 境目 = 第 3.5 倍音(第 1〜3 倍音にほぼ全部、第 5 倍音より上はほぼ 0)
+
+
+def _low_shelf(x, fs, fc, gain_db):
+    """低い倍音だけの強さを変える: g·LP(x) + HP(x)。LP・HP は Linkwitz-Riley(8 次バターワースを 2 回 = 16 次)。
+
+    LR の低域と高域は位相がそろっていて、和は全域通過(振幅 1)になる。だから通過域はちょうど g 倍、阻止域は 1 倍で、
+    境目も急(第 3 倍音 = 0.86 fc でほぼ g、第 4 倍音 = 1.14 fc でほぼ 1)。因果的なのでリアルタイムでも同じ形で使える。
+    試した別案: 2 次のシェルフ(RBJ)は傾きが緩すぎた(−3 dB で第 3 倍音 −1.9 dB)。位相 0 の前後がけ(sosfiltfilt)は、
+    鋭い立ち上がりの前に出る部分を切ると高い倍音まで ±1〜3 dB の誤差が出た。
+    ループは線形なので、励振にかけると倍音の初めの大きさに倍率が掛かる(全域通過の位相は弾き始めの形を少し変えるだけ)。
+    """
+    lo = butter(8, fc, btype="low", fs=fs, output="sos")
+    hi = butter(8, fc, btype="high", fs=fs, output="sos")
+    xp = np.pad(x, (0, int(0.05 * fs)))      # 励振は短い(数十 ms)ので、フィルタの尾が切れないよう 50 ms 足す
+    return 10 ** (gain_db / 20) * sosfilt(lo, sosfilt(lo, xp)) + sosfilt(hi, sosfilt(hi, xp))
 
 
 def design_key(fs: float, key: int, p: WaveguideParams) -> list[StringDesign]:
@@ -353,7 +561,8 @@ def design_key(fs: float, key: int, p: WaveguideParams) -> list[StringDesign]:
 
 @njit(cache=True)
 def _render_kernel(out, n, active, buf, wpos, n_int, fir, n_fir, ap_a, ap_k, ap_z, th_a, th_z,
-                   rho, rho_target, rho_step, exc, exc_len, exc_pos, gain, yprev, env, env_decay, silent):
+                   rho, rho_target, rho_step, exc, exc_len, exc_pos, gain, yprev, env, env_decay, silent,
+                   dry, dry_len, dry_pos):
     mask = buf.shape[1] - 1
     for s in range(active.shape[0]):
         if not active[s]:
@@ -391,10 +600,15 @@ def _render_kernel(out, n, active, buf, wpos, n_int, fir, n_fir, ap_a, ap_k, ap_
             wpos[s] += 1
             o = (y - yprev[s]) * gain[s]   # 差分 = 速度の波(駒に掛かる力 ∝ 弦の傾き)
             yprev[s] = y
+            q = dry_pos[s]
+            if q >= 0:                     # A3 (a): 弦の外のこすれ音(ループを通らない)
+                o += dry[s, q]
+                q += 1
+                dry_pos[s] = q if q < dry_len[s] else -1
             out[i] += o
             e = abs(o)
             env[s] = e if e > env[s] * env_decay else env[s] * env_decay
-        if env[s] < silent[s] and exc_pos[s] < 0:
+        if env[s] < silent[s] and exc_pos[s] < 0 and dry_pos[s] < 0:
             active[s] = False   # 十分小さくなった弦は計算を止める(遅延線の中身は −100 dB 以下なので残してよい)
 
 
@@ -431,6 +645,10 @@ class WaveguideSynth:
         self.exc = np.zeros((S, ne))
         self.exc_len = np.array([len(d.exc) for d in self.designs], np.int64)
         self.exc_pos = np.full(S, -1, np.int64)
+        nd = max(1, max(len(d.dry) for d in self.designs))
+        self.dry = np.zeros((S, nd))
+        self.dry_len = np.array([len(d.dry) for d in self.designs], np.int64)
+        self.dry_pos = np.full(S, -1, np.int64)
         self.gain = np.array([d.gain for d in self.designs])
         self.yprev = np.zeros(S)
         self.env = np.zeros(S)
@@ -439,17 +657,34 @@ class WaveguideSynth:
         for s, d in enumerate(self.designs):
             self.fir[s, :len(d.fir)] = d.fir
             self.exc[s, :len(d.exc)] = d.exc
+            self.dry[s, :len(d.dry)] = d.dry
         self._out = np.zeros(4096)
+        # A5: 響板。入口は 1 本のバッファ(弦の出力の和)。弦以外の音源(A4 の機構音)は body_sources に足すと、
+        #   render() の中で同じバッファに足されてから響板を通る。音源は render_into(buf: np.ndarray) を持つこと
+        self.soundboard = Soundboard(self.fs, params.soundboard)
+        self.body_sources: list = []
+        # A4: 機構音。イベントは handle() から body_sources のうち handle を持つものにも渡す
+        if params.mech.enabled:
+            self.body_sources.append(MechanismSource(self.fs, params.mech, params.n_keys, params.lowest_midi, params.rms))
+        # 4' の弦(試作。既定では作らない)
+        if params.four_ft_db is not None:
+            self.body_sources.append(FourFootRank(self.fs, params))
         self.render(16)   # numba のコンパイル(初回だけ)をここで済ませる。コールバックの中でコンパイルさせない
 
     # ------------------------------------------------------------------ イベント(状態を書き換えるだけ)
     def handle(self, ev: Event) -> None:
+        for src in self.body_sources:
+            h = getattr(src, "handle", None)
+            if h is not None:
+                h(ev)
         k = ev.key_id
         if not 0 <= k < self.p.n_keys:
             return
         for s in range(k * self.n_per_key, (k + 1) * self.n_per_key):   # 1 鍵の導波管すべてに同じ操作
             if ev.kind == EventKind.PLUCK:
                 self.exc_pos[s] = 0
+                if self.dry_len[s] > 0:
+                    self.dry_pos[s] = 0
                 self.active[s] = True
                 self.env[s] = 1.0
             elif ev.kind == EventKind.DAMPER_TOUCH:
@@ -470,8 +705,37 @@ class WaveguideSynth:
         _render_kernel(out, n, self.active, self.buf, self.wpos, self.n_int, self.fir, self.n_fir, self.ap_a,
                        self.ap_k, self.ap_z, self.th_a, self.th_z, self.rho, self.rho_target, self.rho_step,
                        self.exc, self.exc_len, self.exc_pos, self.gain, self.yprev, self.env, self.env_decay,
-                       self.silent)
+                       self.silent, self.dry, self.dry_len, self.dry_pos)
+        for src in self.body_sources:
+            src.render_into(out)
+        self.soundboard.process(out)
         return np.clip(out, -1.0, 1.0).astype(np.float32)
+
+
+class FourFootRank:
+    """4' の弦(1 オクターブ上)の列。8' と同じイベントで鳴る(1 鍵に 4' の弦 1 本。A2 と同じく 2 偏波の導波管 2 本)。
+
+    中身は 1 オクターブ上の音高で作った WaveguideSynth(響板・機構音・4' なし)。T60 と B は A0 の法則
+    (spec の decay・inharmonicity)をその音高で使う。弾く位置 β・励振・こすれ音・うなりの作り方は 8' と同じ(assumed)。
+    音量は pluck.rms を 10^(four_ft_db/20) 倍にする。出力は 8' と同じバッファに足され、響板を通る。
+    損失フィルタは短くする(four_ft_fir_half、8' は 32): C6 の 1 周期は約 46 サンプルで、65 タップの FIR(遅れ 32)と
+    分散の全域通過で遅延線がほぼ残らず、損失の設計が破綻した(T60 が 4 s のはずが 0.02 s)。16 なら A#5〜C6 も T60 が合う。
+    """
+
+    def __init__(self, fs: float, p8: WaveguideParams):
+        p4 = replace(p8, lowest_midi=p8.lowest_midi + 12, rms=p8.rms * 10 ** (p8.four_ft_db / 20),
+                     fir_half=min(p8.fir_half, p8.four_ft_fir_half),
+                     beta=p8.four_ft_beta if p8.four_ft_beta is not None else p8.beta,
+                     T60_1k=p8.T60_1k * p8.four_ft_T60_scale, fast_T60=p8.fast_T60 * p8.four_ft_T60_scale,
+                     low_partial_db=0.0,
+                     soundboard=SoundboardParams(), mech=MechanismParams(), four_ft_db=None)
+        self.syn = WaveguideSynth(fs, p4)
+
+    def handle(self, ev: Event) -> None:
+        self.syn.handle(ev)
+
+    def render_into(self, buf: np.ndarray) -> None:
+        buf += self.syn.render(len(buf))
 
 
 def render_offline(events: list[Event], fs: float, duration: float, params: WaveguideParams) -> np.ndarray:

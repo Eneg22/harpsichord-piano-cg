@@ -147,7 +147,8 @@ def cycle_metrics(r: dict) -> dict:
                 break
         out["rest_ms"].append(t_rest)
         t0, t1 = c * spc * dt, (c + 1) * spc * dt
-        ce = [e for e in ev if t0 < e.t_sim <= t1 + 1e-9 and e.kind != EventKind.PASS_DOWN]
+        ce = [e for e in ev if t0 < e.t_sim <= t1 + 1e-9
+              and e.kind in (EventKind.DAMPER_LIFT, EventKind.PLUCK, EventKind.DAMPER_TOUCH)]   # A4 の接触は除く
         kinds = [e.kind for e in sorted(ce, key=lambda e: e.t_sim)]
         out["n_lift"].append(kinds.count(EventKind.DAMPER_LIFT))
         out["n_pluck"].append(kinds.count(EventKind.PLUCK))

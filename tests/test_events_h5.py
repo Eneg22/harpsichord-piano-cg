@@ -65,16 +65,25 @@ def run_cycles(n_cycles: int = N_CYCLES, period_s: float | None = None):
         p.disconnect(cid)
 
 
+H5_KINDS = (EventKind.DAMPER_LIFT, EventKind.PLUCK, EventKind.DAMPER_TOUCH)
+A4_KINDS = (EventKind.KEY_BOTTOM, EventKind.KEY_REST)
+
+
 def analyze(det: KeyEventDetector, press_t: np.ndarray, period: float, y: np.ndarray, fs: float, vp) -> dict:
     n = len(press_t)
     cyc = lambda e: int(e.t_sim // period)  # noqa: E731
-    order_ok, on_ok, off_ok = [], [], []
+    order_ok, on_ok, off_ok, mech_ok = [], [], [], []
     on_peak, off_peak, phys_delay = [], [], []
     plucks = [e for e in det.events if e.kind == EventKind.PLUCK]
     for i in range(n):
-        evs = [e for e in det.events if cyc(e) == i and e.kind != EventKind.PASS_DOWN]
+        evs = [e for e in det.events if cyc(e) == i and e.kind in H5_KINDS]
         kinds = [e.kind for e in sorted(evs, key=lambda e: e.t_sim)]
         order_ok.append(kinds == [EventKind.DAMPER_LIFT, EventKind.PLUCK, EventKind.DAMPER_TOUCH])
+        # A4: 機構の接触は 1 打鍵に key_bottom 1 回(pluck の後)と key_rest 1 回(離した後)
+        mk = [e.kind for e in sorted(det.events, key=lambda e: e.t_sim) if cyc(e) == i and e.kind in A4_KINDS + H5_KINDS]
+        mech_ok.append(mk.count(EventKind.KEY_BOTTOM) == 1 and mk.count(EventKind.KEY_REST) == 1
+                       and mk.index(EventKind.PLUCK) < mk.index(EventKind.KEY_BOTTOM) < mk.index(EventKind.KEY_REST)
+                       if EventKind.PLUCK in mk and EventKind.KEY_BOTTOM in mk and EventKind.KEY_REST in mk else False)
         pl = [e for e in evs if e.kind == EventKind.PLUCK]
         tc = [e for e in evs if e.kind == EventKind.DAMPER_TOUCH]
         if pl:
@@ -90,7 +99,7 @@ def analyze(det: KeyEventDetector, press_t: np.ndarray, period: float, y: np.nda
             pk = float(np.abs(y[a:b]).max()) if b > a else 0.0
             off_peak.append(pk)
             off_ok.append(pk < OFF_PEAK)
-    return dict(order_ok=np.array(order_ok), on_ok=np.array(on_ok), off_ok=np.array(off_ok),
+    return dict(order_ok=np.array(order_ok), mech_ok=np.array(mech_ok), on_ok=np.array(on_ok), off_ok=np.array(off_ok),
                 on_peak=np.array(on_peak), off_peak=np.array(off_peak), phys_delay=np.array(phys_delay),
                 n_pluck=det.count(EventKind.PLUCK), n_lift=det.count(EventKind.DAMPER_LIFT),
                 n_touch=det.count(EventKind.DAMPER_TOUCH), n_pass=det.count(EventKind.PASS_DOWN),
@@ -153,6 +162,12 @@ def test_pluck_count_equals_presses(result):
 def test_order_every_cycle(result):
     _, a = result
     assert a["order_ok"].all(), np.nonzero(~a["order_ok"])
+
+
+def test_mechanism_contacts_every_cycle(result):
+    """A4: 100 回の打鍵すべてで key_bottom 1 回(pluck の後)と key_rest 1 回。"""
+    _, a = result
+    assert a["mech_ok"].all(), np.nonzero(~a["mech_ok"])
 
 
 def test_no_rejected_plucks(result):

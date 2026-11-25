@@ -7,8 +7,9 @@ H5 から、物理のイベント(damper_lift / pluck / damper_touch)で仮の�
                                               [--no-plectrum] [--no-tongue] [--view plectrum|overview]
                                               [--mute] [--blocksize 128] [--auto] [--auto-period MS]
                                               [--audio process|thread] [--no-backtouch]
-                                              [--synth waveguide|a1|toy]
-  --synth      waveguide(既定, A2)= 導波管の弦 + うなり(src/audio/waveguide.py)/ a1 = A1 の音(うなりなし)/ toy = H5 の仮の音(比較用)。
+                                              [--synth waveguide|8ft|a4|a5|a3|a2|a1|toy]
+  --synth      waveguide(既定)= 導波管の弦 8' + 4' + うなり + 弾き始め + 響板 + 機構音(人間の聴感調整 human_v1)/
+               8ft = 既定から 4' を外す / a4 = A4 の標準(human_v1 の前)/ a5 = A5 の音(機構音なし)/ a3 = A3 の最終版(響板なし)/ a2 = A2 の音(A3 以降の追加を外す)/ a1 = A1 の音(うなりなし)/ toy = H5 の仮の音。
   --no-backtouch  休止側のフェルト(バックタッチ)なし = H5 までの状態(休止はジョイントの可動範囲で止める。離したあと少し跳ね返る)。
                   既定は spec/harpsichord/key.yaml の back_felt.enabled。
                   見比べ方: --speed 0.05 --view overview で、離したあとの前端・ジャックの戻りをスローモーションで見る。
@@ -155,7 +156,7 @@ def main() -> None:
     ap.add_argument("--auto-period", type=float, default=None)
     ap.add_argument("--audio", choices=["process", "thread"], default="process")
     ap.add_argument("--no-backtouch", action="store_true")
-    ap.add_argument("--synth", choices=["waveguide", "a1", "toy"], default="waveguide")
+    ap.add_argument("--synth", choices=["waveguide", "8ft", "a4", "a5", "a3", "a2", "a1", "toy"], default="waveguide")
     args = ap.parse_args()
     if not args.speed > 0:
         ap.error("--speed は正の数")
@@ -405,6 +406,10 @@ def report_events(det: KeyEventDetector, final: dict, presses: list[Press], t_st
     print(f"events: damper_lift {det.count(EventKind.DAMPER_LIFT)}, pluck {len(plucks)}, "
           f"damper_touch {det.count(EventKind.DAMPER_TOUCH)}, pass_down {det.count(EventKind.PASS_DOWN)}, "
           f"presses {len(presses)}, rejected plucks {det.n_rejected} {dict(det.rejected)}")
+    # A4: 機構の接触(機構音の元)。回数と当たる速さの範囲
+    for kind in (EventKind.KEY_BOTTOM, EventKind.JACK_RAIL, EventKind.KEY_REST):
+        sp = [e.data["speed_mm_s"] for e in det.events if e.kind == kind]
+        print(f"  {kind.value}: {len(sp)}" + (f", speed {min(sp):.0f}–{max(sp):.0f} mm/s" if sp else ""))
     records, jump_log = final.get("records", []), final.get("jump_log", [])
     st = final.get("stats")
     from src.audio.synths import load_synth_params

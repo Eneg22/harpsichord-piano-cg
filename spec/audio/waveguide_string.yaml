@@ -48,14 +48,27 @@ decay:
     assumed: true   # 損失フィルタ = 線形位相 FIR 65 タップ(遅れ 32 サンプルが全周波数で同じ → 音高・B を乱さない)。
                     # 設計上の T60 の誤差(C4, 12 kHz まで, 最悪): 9 タップ 43% / 17 タップ 24% / 33 タップ 12% / 65 タップ 3.5%。
                     # f^−0.75 は低い周波数で尖った形なので、コサイン多項式(FIR)では次数が要る。C5 でも遅延線に収まる
+  T60_hf_knee_hz:
+    value: 6000.0
+    assumed: true   # A3: これより上の倍音の T60 を (f / knee)^exp 倍にする(高い倍音だけ少し長く)。
+                    # 根拠: A3 の診断(参照音 5 音、第 60 倍音まで)。T60 / 上の法則 の中央値は 6 kHz まで 1.02〜1.04、
+                    # 6〜8 kHz 1.07、8〜11 kHz 1.12、11〜16 kHz 1.25(ばらつき大: 四分位 0.98〜1.57)。
+                    # 部屋の響き・雑音の床で長く測れている可能性もある(弦単体の値とは言えない)
+  T60_hf_exponent_coef:
+    value: 0.28
+    assumed: true   # (9.5 kHz で 1.14 倍、13.5 kHz で 1.25 倍。上の中央値に合わせた)
   max_loop_gain_coef:
     value: 0.99999
     assumed: true   # 全周波数でループの利得をこれ以下に抑える(1 以上だと発散する)
 
 pluck:
   beta_coef:
-    value: 0.12
-    assumed: true   # 弾く位置(弦長に対する比。ナット側の端から。出力 = 駒は反対の端)。参照音から推定できなかった(A0)。0.08 / 0.12 / 0.20 を聞き比べて人間が決める
+    value: 0.15
+    assumed: true   # 人間の聴感調整(human_v1、2026-11-26。tools/tone_tuner.py)。A1〜A4 は 0.12。
+                    # 弾く位置(弦長に対する比。ナット側の端から。出力 = 駒は反対の端)。参照音から推定できなかった(A0)
+  low_partials_db:
+    value: -0.5
+    assumed: true   # 人間の聴感調整(human_v1、2026-11-26。tools/tone_tuner.py)。8' の第 1〜3 倍音の強さ(励振に低い倍音だけの倍率をかける。waveguide._low_shelf)。A1〜A4 は 0
   rms_coef:
     value: 0.02
     assumed: true   # 1 音の最初の 1 周期の出力の RMS(鍵の強さで変えない: CLAUDE.md)。1 音のピーク約 0.09(H5 の仮の音 0.08 と同じくらい)。
@@ -126,3 +139,215 @@ beating:
   seed_count:
     value: 2026
     assumed: true   # 音ごとのばらつきの乱数の種(値そのものに意味はない)
+
+attack:
+  # A3: 弾き始めの音と高い倍音(説明は src/audio/waveguide.py の _excitation_modal / _scrape_noise)。
+  # 診断(tests/diag_a3.py): A2 は弾いた直後の倍音の傾きが参照音より約 3 dB/オクターブ急で、4〜8 kHz が 5〜10 dB、
+  # 8〜16 kHz が 9〜13 dB 足りない(0.5 s でも同じ差 → 減衰ではなく最初の強さの不足)。倍音の間の雑音はほぼ無い。
+  method: modal          # modal = くし形 × 積分器のフィルタで作る励振(非調和な倍音にも狙いの強さが入る)/ fourier = A2
+  leak_coef:
+    value: 0.25
+    assumed: true   # 積分器の漏れの周波数(f0 に対する比)。第 1 倍音の強さが 1/(1 + 0.25²) 倍(−0.26 dB)。
+                    # 小さくすると励振の尾が長くなる(C4 で 0.25 → 約 40 ms)
+  pulse_cross_hz:
+    value: 5000.0
+    assumed: true   # 鋭いパルスが三角形と同じ強さになる周波数。これより上の倍音は三角形より 6 dB/オクターブ明るい。
+                    # A3 の評価では 2500 Hz(こすれ音 (a) と組み合わせて帯域の差が最小)。A3 の締めくくりで、こすれ音を (b) に
+                    # したら明るすぎたので弱めた(2500/5000/10000 Hz × (b) の強さ × (b) の上の端 で探した。scrape.in の説明)
+  pulse_lowpass_hz:
+    value: 10000.0
+    assumed: true   # パルスの上の端(2 次の低域通過)。なしだと 16 kHz 以上が多すぎ、0.1 s の重心が 6700〜7000 Hz になる
+  alternate_polarity: true
+    # 奇数番目の鍵(C#4, D#4, …)の出力の極性を反転する。なぜ: A3 の励振は立ち上がりの鋭い山がどの鍵でも同じ形なので、
+    # 同じサンプルで 13 音を弾くと山が重なり、ピークが 1.45 になった(A2 は 0.19)。0〜5 ms ずらすだけで 0.34 に下がるので、
+    # 実際の演奏ではまず起きないが、同じ音声ブロックに届いたイベントは同じサンプルから鳴る(13 鍵同時のテストなど)。
+    # 1 音の聞こえ方は変わらない。駒・響板で弦ごとに極性が違う、という仮定(assumed。確かめていない)
+  scrape:
+    # こすれ音: 帯域通過の雑音の短い音。(a) 弦の外で出力に足す(out)/(b) 弦の中に入れる(in)。
+    # A3 の測定では (a) が参照音の数値に近かったが、人間の試聴で (b) の方が本物に近かった → (b) を既定にした。
+    # (a) と (b) では合う強さ・帯域が違うので、方式ごとに値を持つ(mode で選んだ方を使う)。
+    mode: in             # in / out / off
+    seed_count:
+      value: 3
+      assumed: true   # 雑音の乱数の種(鍵ごとに固定の雑音。値そのものに意味はない)
+    in:
+      # (b) 弦の中。雑音の大部分がループの共振で倍音になり、高い倍音の T60 で残るので、(a) より明るくなりやすい。
+      # 強さ 0.3〜1.0 × 上の端 4/7/12 kHz × パルス 2500/5000/10000 Hz で探した(参照音 5 音)。上の端 12 kHz では
+      # パルスをほぼ切っても 0.1 s の重心が 5900〜6600 Hz(目安 4800 ±20% を超える)。
+      # 選んだ値(強さ 0.4・上の端 7 kHz・パルス 5000 Hz): 重心 4770〜5280 Hz、傾きの差 −0.25 dB/oct、
+      # 1〜10 kHz の倍音の間 −18.0 dB(参照音 −17.6 dB)
+      level_coef:
+        value: 0.4
+        assumed: true   # 弦の外で鳴らした場合に包絡のピークの RMS がこの値 × rms_coef になる量を、積分して弦に入れる
+      band_low_hz:
+        value: 1000.0
+        assumed: true   # 1 kHz 未満の倍音の間のエネルギーは機構の音・胴の響きと考え、ここでは作らない(A3 の報告)
+      band_high_hz:
+        value: 7000.0
+        assumed: true   # 4 kHz では暗すぎる(重心 3700〜4400 Hz、8〜16 kHz が −7〜−11 dB)
+      rise_s:
+        value: 0.001
+        assumed: true   # 立ち上がり(クリック音にならないよう滑らかに)
+      decay_s:
+        value: 0.050
+        assumed: true   # 包絡の時定数(振幅が 1/e)。(a) と同じ
+    out:
+      # (a) 弦の外(A3 の評価で選んだ値。パルスは上の pulse_cross_hz を共有するので、A3 の評価の音より少し暗い)
+      level_coef:
+        value: 0.24
+        assumed: true   # 包絡のピークの RMS(rms_coef に対する比)。参照音 5 音の「1〜10 kHz の倍音の間のエネルギー /
+                        # 0〜10 kHz の全エネルギー」の中央値(0〜50 ms で −17.6 dB、0.1 s で −27 dB)に合わせた
+      band_low_hz:
+        value: 1000.0
+        assumed: true
+      band_high_hz:
+        value: 12000.0
+        assumed: true
+      rise_s:
+        value: 0.001
+        assumed: true
+      decay_s:
+        value: 0.050
+        assumed: true   # 参照音の倍音の間の雑音は 0〜50 ms → 0.1 s で約 10 dB 下がる
+
+soundboard:
+  # A5: 響板・胴(と録音の部屋・マイク)の形を、共鳴(ピーキング形の 2 次 IIR)の縦続で表す。説明は src/audio/soundboard.py。
+  # 弦の出力(と将来の機構音)の和をこれに通す。音高・T60・うなりは変えない(共鳴の鳴り続ける時間は数 ms)。
+  # 値の決め方(tests/diag_a5.py → tests/fit_a5_soundboard.py): 鍵盤 5 音(C4 D4 E4 G4 C5)の倍音ごとの
+  #   「参照音 − A3 の最終版」(発音後 0.03〜0.33 s の強さ、各音の倍音の合計を 0 dB、199 点)に、共鳴 6 個を当てはめた。
+  #   参照音 11 音(C2〜C6)に共通する形 R(f) の山 6.0 kHz・8.5 kHz、谷 1.9 kHz・6.8 kHz と照らし合わせて確かめた。
+  #   響板そのものの値ではなく「録音された音との差を埋める形」(合成の音源の癖も含む)。
+  #   500 Hz 未満は鍵盤の範囲の倍音が少なく(3 点)、決められなかった。
+  enabled: true
+  resonances:
+    freqs_hz:
+      value: [527, 1117, 1592, 3990, 6810, 11146, 6041, 8543]
+      assumed: true   # 中心周波数。527 Hz・1.1 kHz の山 = 低い音域の支え(C4 の第 2 倍音・C5 の基音あたり。参照音が 2〜5 dB 強い)。
+                      # 6.8 kHz の谷 = 参照音の共通の谷(6.78 kHz)。両側の 6.0 kHz・8.5 kHz の山(金属的な響き)が浮く
+    q_coef:
+      value: [4.78, 5.39, 6.00, 1.02, 4.59, 6.00, 4.0, 4.0]
+      assumed: true   # 鋭さ(帯域幅 = f/Q)。上限 6 で当てはめた(点が少ないので細い共鳴は作らない)
+    gains_db:
+      value: [1.9, 0.7, -3.2, -3.3, -6.9, -4.2, 2.0, -4.5]
+      assumed: true   # 山の高さ(負は谷)。高さに罰則 0.15 dB⁻¹ を付けた(0.05 では隣どうしで打ち消し合う大きな山と谷の組ができた)
+                      # 人間の聴感調整(human_v1、2026-11-26。tools/tone_tuner.py): 527 Hz 3.2 → 1.9、1117 Hz 1.7 → 0.7 dB。
+                      # 7・8 番目(6041 Hz +2.0 dB、8543 Hz −4.5 dB、Q 4)を足した = 参照音 11 音に共通の山の位置(tests/diag_a5.py)。
+                      # 8.5 kHz は山の位置だが、聴感では下げる方を選んだ
+  output_gain_db:
+    value: 1.0
+    assumed: true     # 全体の音量。最初の 1 s の RMS が響板なし(A3 の最終版)と同じになるよう、13 音の平均で決めた
+                      # (響板だけでは音ごとに −0.1〜−2.1 dB 小さくなった。平均 −1.0 dB)
+
+mechanism:
+  # A4: 機構音(src/audio/mechanism.py)。物理の接触イベント(key_bottom / jack_rail / key_rest)と pluck で鳴らし、
+  # 弦と同じ入口から響板に通す。値はすべて仮置き。
+  # 参照音の診断(tests/diag_a4.py。鍵盤の範囲 C4〜C5 の 5 音): 発音の 0〜60 ms に、1 kHz 未満・倍音の帯域の外の成分が
+  #   倍音全体の −12〜−19 dB(A5 の合成は −37〜−44 dB)。125〜250 Hz が最も強く、最大は 136〜175 Hz、重心 220〜350 Hz。
+  #   山は発音の 10〜20 ms 後、−20 dB まで 150〜195 ms。録音は発音の直前から始まるので、押し始めの音は測れない。
+  #   物理(×1 = 50 gf)では key_bottom が pluck の 8 ms 後、jack_rail が 9 ms 後 → 山の時刻と合う。
+  enabled: true
+  ref_speed_mm_per_s:
+    value: 400
+    assumed: true   # この速さで level_db。物理の ×1(50 gf)の key_bottom ≈ 408 mm/s(×4 = 200 gf で 857 mm/s)
+  speed_exponent_coef:
+    value: 1.0
+    assumed: true   # 音の大きさ ∝ 速さ^exp。線形のばね + 減衰のフェルトなら当たる力のピークが速さに比例する、という仮定
+  max_gain_coef:
+    value: 4.0
+    assumed: true   # 速さによる倍率の上限(GUI で強く押しすぎたとき割れないように)
+  key_spread_coef:
+    value: 0.04
+    assumed: true   # 共鳴の周波数を鍵ごとに ±4% ずらす(13 鍵が全く同じ音にならないように)
+  seed: 4
+  shape_length_s:
+    value: 0.6
+    assumed: false  # 音の形を作る長さ(最も長い T60 より長く)。設計上の値
+  sounds:
+    key_bottom:
+      # 鍵(シナノキ 64 g)が前のフェルトに当たる。いちばん大きい「ゴトッ」。共鳴は参照音の 1 kHz 未満の分布から
+      speed_dependent: true
+      level_db:
+        value: -6.0
+        assumed: true   # 弦の rms に対する形の最大値。物理の ×1 のイベント列(pluck の 8 ms 後に key_bottom、9 ms 後に jack_rail)で
+                        # 鳴らしたとき、「0〜60 ms の 1 kHz 未満・倍音の外 / 倍音全体」が C4 −19.7 / E4 −17.8 / C5 −13.0 dB
+                        # (参照音 −18.5 / −15.7 / −14.1 dB)になるように選んだ(0 dB では 5〜8 dB 大きすぎた)
+      contact_s:
+        value: 0.0015
+        assumed: true   # フェルトに当たっている時間。鍵の等価質量 18 g・フェルト 3 N/mm で半周期 π√(m/k) ≈ 7.7 ms だが、
+                        # それでは 100 Hz より上が落ちすぎる(参照音は 125〜1000 Hz に広がる)ので短くした
+      modes_hz:
+        value: [140, 230, 380, 620, 950]
+        assumed: true   # 140 Hz = 参照音 C4〜G4 の最大(136〜145 Hz)。上の 4 つは 250〜1000 Hz の帯域を埋めるための仮置き
+                        # (共鳴 4 つ・145 Hz を最大にした最初の案は、重心 150 Hz で参照音の 220〜350 Hz より低すぎた)
+      T60_s:
+        value: [0.45, 0.35, 0.25, 0.15, 0.08]
+        assumed: true   # 参照音の −20 dB までの 150〜195 ms に近づける(合成は 105〜140 ms。弦の雑音の分は入れていない)
+      amps_db:
+        value: [-4, 0, -1, -3, -5]
+        assumed: true   # 参照音 C4 の帯域(20–63 / 63–125 / 125–250 / 250–500 / 500–1k Hz)−36/−33/−20/−27/−29 dB に対し
+                        # 合成 −51/−30/−23/−24/−34 dB
+      noise_db:
+        value: -14
+        assumed: true   # 木が当たる短い「コツ」(共鳴の最大に対して)
+      noise_low_hz: {value: 300, assumed: true}
+      noise_high_hz: {value: 2500, assumed: true}
+      noise_decay_s: {value: 0.006, assumed: true}
+    jack_rail:
+      # ジャック(12 g)の頭がレールのフェルトに当たる。軽いので key_bottom より高く短く小さい
+      speed_dependent: true
+      level_db: {value: -8.0, assumed: true}
+      contact_s: {value: 0.0015, assumed: true}
+      modes_hz: {value: [260, 520, 900], assumed: true}
+      T60_s: {value: [0.15, 0.10, 0.06], assumed: true}
+      amps_db: {value: [0, -4, -8], assumed: true}
+      noise_db: {value: -10, assumed: true}
+      noise_low_hz: {value: 500, assumed: true}
+      noise_high_hz: {value: 4000, assumed: true}
+      noise_decay_s: {value: 0.004, assumed: true}
+    key_rest:
+      # 離したとき、鍵の後端がバックタッチのフェルトに戻る。重さで戻るので速さはほぼ一定(×1 で 82 mm/s、×4 で 100 mm/s)。
+      # 参照音には離す音がない(A0: ファイルの終わりはフェードアウト)ので、大きさは key_bottom と同じ式で速さから決まるだけ
+      speed_dependent: true
+      level_db: {value: 0.0, assumed: true}
+      contact_s: {value: 0.003, assumed: true}
+      modes_hz: {value: [120, 210, 380], assumed: true}
+      T60_s: {value: [0.30, 0.20, 0.12], assumed: true}
+      amps_db: {value: [0, -3, -6], assumed: true}
+      noise_db: {value: -14, assumed: true}
+      noise_low_hz: {value: 300, assumed: true}
+      noise_high_hz: {value: 2000, assumed: true}
+      noise_decay_s: {value: 0.006, assumed: true}
+    pluck_click:
+      # 爪が弦を外れる「カチッ」。速さの情報を音量に使わない(CLAUDE.md: pluck の強さは v1 では音量に使わない)
+      speed_dependent: false
+      level_db: {value: -14.0, assumed: true}
+      contact_s: {value: 0.0002, assumed: true}
+      modes_hz: {value: [1900, 3300], assumed: true}
+      T60_s: {value: [0.020, 0.015], assumed: true}
+      amps_db: {value: [0, -3], assumed: true}
+      noise_db: {value: 0, assumed: true}
+      noise_low_hz: {value: 1500, assumed: true}
+      noise_high_hz: {value: 8000, assumed: true}
+      noise_decay_s: {value: 0.002, assumed: true}
+
+four_foot:
+  # 4' の弦(1 オクターブ上。waveguide.py の FourFootRank)。--synth 8ft で外せる。
+  # T60 と B は decay・inharmonicity の法則を 1 オクターブ上の音高で使い、T60 には下の倍率を掛ける。
+  # 解析(tests/diag_4ft.py): 偶数倍音は全 11 音で両隣の奇数倍音より強いが、周波数・B は 8' の列に乗る(決定的ではない)。
+  # 人間の判断(2026-11-26): 参照音は 8' + 4' で録音されている → 既定で有効
+  enabled: true
+  level_db:
+    value: -2
+    assumed: true   # 人間の聴感調整(human_v1、2026-11-26。tools/tone_tuner.py)。8' に対する音量(A4 の試作では −12)
+  beta_coef:
+    value: 0.405
+    assumed: true   # 人間の聴感調整(human_v1、2026-11-26。tools/tone_tuner.py)。4' の弾く位置(弦長に対する比)。
+                    # 物理的な想定(短い弦は端寄り)とは逆だが、聴感で決めた値
+  T60_scale_coef:
+    value: 1.35
+    assumed: true   # 人間の聴感調整(human_v1、2026-11-26。tools/tone_tuner.py)。4' の T60 の倍率(decay の法則を 1 オクターブ上で使った T60 × この値。低い倍音の fast_T60 にも掛ける)
+  loss_fir_half_order_count:
+    value: 16
+    assumed: false  # 設計上の値: 4' の弦の損失フィルタの半分の次数(8' は decay.loss_fir_half_order_count = 32)。
+                    # C6 の 1 周期(約 46 サンプル)に 65 タップの FIR が収まらず、A#5〜C6 の T60 が 0.02 s になった。
+                    # 8 / 12 / 16 を比べ、16 で 13 本すべての T60 が目標に合う(第 1〜10 倍音で ±20% 以内。周波数は ±3 セント以内)

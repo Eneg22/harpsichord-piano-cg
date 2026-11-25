@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from src.audio.waveguide import (WaveguideSynth, design_key, load_waveguide_params, polarizations,
+from src.audio.waveguide import (NO_4FT_OVERRIDE, WaveguideSynth, design_key, load_waveguide_params, polarizations,
                                  render_offline)
 from src.events.types import Event, EventKind
 
@@ -76,8 +76,9 @@ def test_beating_present_and_a1_switch():
         res = L - np.polyval(np.polyfit(tt, L, 1), tt)
         return res.max() - res.min()
 
-    p2, _ = load_waveguide_params()
-    p1, _ = load_waveguide_params(beat_enabled=False)
+    # 弦(8')のうなりだけを見るので 4' は外す(4' の弦のうなりが第 3 倍音の近くに裾を出すため)
+    p2, _ = load_waveguide_params(**NO_4FT_OVERRIDE)
+    p1, _ = load_waveguide_params(beat_enabled=False, **NO_4FT_OVERRIDE)
     assert WaveguideSynth(fs, p1).n_per_key == 1 and WaveguideSynth(fs, p2).n_per_key == 2
     for k in (0, 4):   # C4, E4(山谷の幅 [dB]。測定: A1 0.7〜2.0, A2 20〜27)
         r1, r2 = ripple_db(p1, k), ripple_db(p2, k)

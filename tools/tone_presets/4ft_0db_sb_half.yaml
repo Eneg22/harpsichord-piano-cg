@@ -1,0 +1,17 @@
+# 音色調整ツール(tools/tone_tuner.py)のプリセット。spec ではない(人間が決めてから spec に反映する)
+# 出発点 3: 出発点 2 に加えて、響板の低い共鳴(527 Hz・1117 Hz の山)を半分(3.2 → 1.6、1.7 → 0.85 dB)
+name: 4ft_0db_sb_half
+note: C4
+params:
+  four_ft_on: true
+  four_ft_db: 0.0
+  four_ft_beta: 0.07
+  four_ft_T60: 1.0
+  beta8: 0.12
+  low_db: -3.0
+  sb527: 1.6
+  sb1117: 0.85
+  hi6k: 0.0
+  hi85: 0.0
+  scrape: 0.4
+  mech_db: 0.0

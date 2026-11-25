@@ -39,8 +39,14 @@ sys.path.insert(0, str(ROOT))
 
 from analysis import harpsichord_a0 as a0  # noqa: E402
 from src.audio import toy_synth  # noqa: E402
-from src.audio.waveguide import design_string, load_waveguide_params, render_offline  # noqa: E402
+from src.audio.waveguide import A2_OVERRIDE, design_string, render_offline  # noqa: E402
+from src.audio.waveguide import load_waveguide_params as _load  # noqa: E402
 from src.events.types import Event, EventKind  # noqa: E402
+
+
+def load_waveguide_params(**kw):
+    """A3 以降も A1 の評価は A1/A2 の励振で行う(A3 の追加を外す)。"""
+    return _load(**{**A2_OVERRIDE, **kw})
 
 FS = 44100
 OUT = ROOT / "tests" / "output"
