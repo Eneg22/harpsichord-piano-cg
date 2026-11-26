@@ -25,6 +25,7 @@ _SUFFIXES: list[tuple[str, float]] = [
     ("_mm_per_s2", 1e-3),       # mm/s^2 → m/s^2
     ("_mm_per_s", 1e-3),        # mm/s → m/s(機構音の基準の速さ)
     ("_g_per_cm3", 1e3),        # g/cm^3 → kg/m^3
+    ("_g_cm2", 1e-7),           # g·cm² → kg·m²(慣性モーメント。P2 のピアノのアクション)
     ("_mm", 1e-3),              # mm → m
     ("_gf", GRAVITY_STD * 1e-3),  # gf → N
     ("_g", 1e-3),               # g → kg

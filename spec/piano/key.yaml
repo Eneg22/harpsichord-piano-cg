@@ -1,105 +1,128 @@
-# ピアノ 鍵(1鍵・C4・白鍵)機構仕様書 — P1
+# ピアノ 鍵(1鍵・C4・白鍵)機構仕様書 — P1(鍵だけ)/ P2(アクションを載せる)で共通
 #
-# 単位: 長さ mm / 質量 g / 力 gf / 密度 g/cm^3 / 時間 s。キー名の末尾が単位(src/physics/units.py で SI に変換)。
+# 単位: 長さ mm / 質量 g / 力 gf / 慣性 g·cm² / トルク N·mm / 時間 s。キー名の末尾が単位(src/physics/units.py で SI に変換)。
 # 各値は {value, assumed}。assumed: true は資料で確かめていない仮置き値(出典メモをコメントに書く)。
 #
-# 座標・角度はハプシコードの鍵(spec/harpsichord/key.yaml)と同じ:
-#   x = 鍵の長手(+x が奥)、y = 横、z = 上。原点 = バランスピン(支点)。θ は前端が下がる向きを正、θ = 0 が休止(水平)。
+# P2 で、寸法と質量を Hirschkorn (2004) 付録 A の実測値(Boston GP-178、鍵 52)に更新した。
+#   原本: reference/papers/hirschkorn2004.pdf(コミットしない)。「表 A.x、点 Pxx」は原本の表と点の名前。
+# 座標(論文): 鍵の座標の原点 = 支点(バランスレールの上、点 Pg1 = 鍵の座標の原点)、X = 手前(奏者側)が正、Y = 上が正。
+#   原点は鍵の下面の高さにある(表 A.3 Pk4 の線 Y = 0 が前端の下面)。
+# PyBullet: x = −X(+x が奥)、z = Y + sim.pivot_height、y = 鍵の幅の向き。鍵の角度 θ は前端が下がる向きを正(ハプシコードと同じ)。
+#   休止時、鍵は後端がバックレールに載って少し前上がりに傾く(θ0 ≈ −1.6°)。θ0 はコードが Pk5 と Pg5 の接し方から求める。
 #
-# P1 では鍵の上にハンマー・ウィッペンを載せない。その重さの代わりに、キャプスタンの位置に「仮のおもり」を置く。
-# 鍵の前側の鉛(キーリード)も P1 では作らない: 仮のおもりの質量と支点の摩擦で、目標の DW/UW を出す(代用)。
-#   仮のおもりの質量と摩擦トルクは、ここには書かない。コード(src/physics/piano/key.py の solve_balance)が
-#   目標の DW/UW と鍵の寸法・質量から逆算する(手で決めない)。
+# P1 では鍵の上にアクションを載せない。その重さの代わりに、キャプスタンの位置に「仮のおもり」を置く(capstan_weight)。
+#   仮のおもりの質量と支点の摩擦は、目標の DW/UW から コード(src/physics/piano/key.py の solve_balance)が逆算する。
+# P2 では仮のおもりを使わず、アクション(spec/piano/action.yaml)を載せる。摩擦は Hirschkorn の値(action.yaml の key_friction)。
 
 key:
-  front_to_balance_mm:
-    value: 230
-    assumed: true   # 前端〜バランスピン。出典「一般的なグランドピアノの鍵の比率」(P1 の指示文の目安。資料未確認)
-  balance_to_capstan_mm:
-    value: 120
-    assumed: true   # バランスピン〜キャプスタン。出典は同上(目安。資料未確認)
-  capstan_to_tail_mm:
-    value: 100
-    assumed: true   # キャプスタン〜後端。全長 450 mm にするための仮置き(グランドの鍵は 45〜50 cm 程度とされるが未確認)
+  front_point_mm:
+    value: [227.8, 26.1]
+    assumed: false  # 表 A.3 Pk2(力を加える点 = 図 A.1 の矢印。前端の上面)。X = 227.8 を「支点〜前端」とする
+  tail_x_mm:
+    value: -225.0
+    assumed: true   # 後端。論文に値なし。図 A.1 で後端は Pk5(X = −220.8)の少し後ろ → −225 とした(見た目と衝突の箱だけに効く)
+  thickness_mm:
+    value: 26.1
+    assumed: true   # 鍵材の高さ。論文に値なし。Pk2 の Y(前端の上面の高さ)を厚みとみなした
   width_mm:
     value: 20
-    assumed: true   # 鍵の「てこ」部分(木)の幅。白鍵の頭(約 23 mm)より細い。仮置き
-  thickness_mm:
-    value: 24
-    assumed: true   # 鍵材の高さ。仮置き(資料未確認)
-  density_g_per_cm3:
-    value: 0.45
-    assumed: true   # 鍵材はスプルース・シナノキなどとされる。一般的な木材密度表で 0.4〜0.5(未確認)
-  # 質量 = 0.45 × (45.0 × 2.0 × 2.4) ≈ 97 g(コードで計算)。重心は箱の中央 = 支点より 5 mm 前。
+    assumed: true   # 鍵の「てこ」部分(木)の幅。論文は 2 次元なので値なし。P1 の仮置きのまま
+  mass_g:
+    value: 120.08
+    assumed: false  # 表 A.1 Key。キャプスタン・バックチェック・元の鉛を含んだ鍵 1 本の実測と考えられる(論文に内訳なし)
+  com_mm:
+    value: [51.4, 15.8]
+    assumed: false  # 表 A.1 Key の重心(X, Y)。支点より 51 mm 手前 = 前が重い(元の鉛が前にあるため、と考えられる)
+  inertia_cm_g_cm2:
+    value: 27500
+    assumed: false  # 表 A.1 Key 2.75E-03 kg·m²(重心まわり)
   key_dip_mm:
     value: 10.0
-    assumed: true   # 白鍵の沈み(キーディップ)。調律師向けの一般値 約 10 mm(資料未確認)
+    assumed: false  # 2.3 節の調整 1「前端がフェルトに当たるまで 10.0 mm」。P1 はこの沈みを中くらいの力で止まったときの値として使う。
+                    # (論文の座標そのままだと、前端の沈みは 9.3 mm になる(コードで計算)。2.3 節では紙のワッシャーで合わせるとある)
+                    # P2 では、エスケープメントがないので別の「仮の沈み」を使う(action.yaml の p2)
   head_length_mm:
     value: 50
     assumed: true   # 白鍵の頭の板(見た目だけ、質量 0)。手前から 50 mm。仮置き
   head_width_mm:
     value: 22.5
-    assumed: true   # 白鍵の頭の幅(ハプシコードの鍵盤と同じ並び。オクターブ 164.5 mm ÷ 7 − 隙間 1 mm 程度)
+    assumed: true   # 白鍵の頭の幅(ハプシコードの鍵盤と同じ並び)
   head_thickness_mm:
     value: 2.0
     assumed: true   # 頭の板の厚み(見た目だけ)
 
-# 目標の鍵の重さ(前端で測る静的な値)
+capstan:
+  # キャプスタン(鍵の上のねじ。ウィペンのヒールを押し上げる)。P1 では見た目だけ、P2 では鍵のリンクの衝突形状に含める。
+  center_mm:
+    value: [-117.6, 25.9]
+    assumed: false  # 表 A.3 Pk3(円の中心)
+  radius_mm:
+    value: 9.7
+    assumed: false  # 表 A.3 Pk3 の半径(頭の丸み)
+  rgba: [0.75, 0.75, 0.78, 1]   # 金属の灰色(docs/parts_colors.md)
+
+# P1 の目標の鍵の重さ(前端で測る静的な値)。P2 の目標は action.yaml の lead。
 touch_weight:
   down_weight_gf:
     value: 50
-    assumed: true   # DW。出典「調律師向けの一般値(DW/UW と摩擦・釣り合いの関係)」(資料未確認)
+    assumed: true   # DW。出典「調律師向けの一般値」(資料未確認)
   up_weight_gf:
     value: 22
     assumed: true   # UW。出典は同上
   # 釣り合い BW = (DW + UW)/2 = 36 gf、摩擦 Fr = (DW − UW)/2 = 14 gf(どちらも前端に換算した値)。
   #   DW = BW + Fr(押し下げるには、戻りの重さと摩擦の両方に勝つ)
-  #   UW = BW − Fr(押し上がるには、戻りの重さが摩擦に勝つ。前端に UW 以下の重さが載っていても鍵は上がる)
-  # 実物の DW/UW には、ハンマー・ウィッペンの重さとアクションの摩擦が入る。P1 ではどちらも仮のおもりと支点の摩擦で代用する。
+  #   UW = BW − Fr(押し上がるには、戻りの重さが摩擦に勝つ)
 
 capstan_weight:
-  # 仮のおもり(キャプスタンの位置。ハンマー・ウィッペンの重さの代わり)。質量はコードで逆算する(ここには書かない)。
+  # P1 だけ: 仮のおもり(キャプスタンの位置の鍵の上面。ハンマー・ウィッペンの重さの代わり)。質量はコードで逆算する
   size_mm:
     value: 16
-    assumed: false  # 見た目の立方体の一辺(鍵の上面に載せる)。慣性には入れるが、力学への影響は小さい
+    assumed: false  # 見た目の立方体の一辺。慣性には入れる
   rgba: [0.85, 0.25, 0.20, 1]   # 見た目でわかる色(赤)
 
 front_rail:
   # フロントレールのパンチング(フェルト)。前端の下にあり、鍵の最下点を決める。
-  # 実装はハプシコードの front_felt と同じ(毎ステップ「沈みが触れ始める位置を超えた分」からばね + 減衰の力を計算し、
-  # 支点まわりのトルクで与える。src/physics/key.py の _front_felt_torque をそのまま使う)。
-  # 触れ始める沈み(touch_dip)は書かない: input.press_force で押して止まったとき沈みが key_dip になるよう、コードで決める。
+  # 実装: 毎ステップ「沈みが触れ始める位置を超えた分」からばね + 減衰の力を計算し、支点まわりのトルクで与える(P1 と同じ)。
+  # 触れ始める沈みは書かない: P1 は input.press_force で押して止まったとき key_dip、P2 は action.yaml の p2 の沈みになるよう、
+  #   コードで決める(論文 2.3 節の調整 1 = パンチングの下の紙のワッシャーに当たる)。
+  center_mm:
+    value: [217.2, -7.7]
+    assumed: false  # 表 A.2 Pg4(円の中心)。X = 217.2 mm をフェルトの位置(支点からの腕)にする
+  radius_mm:
+    value: 5.0
+    assumed: false  # 表 A.2 Pg4 の半径
   stiffness_N_per_mm:
     value: 10.0
-    assumed: true   # 仮置き。前端で見た鍵の等価質量 m = I/r² ≈ 52 g に対し k·dt²/m ≈ 0.19(< 1。安定の目安)。
-                    # 止まったときの縮み: 120 gf で約 0.08 mm、400 gf で約 0.36 mm。
-                    # 20 N/mm も試したが、1 ms の刻みでは当たった直後に数値上の跳ね返り(0.06 mm 離れる)が出て、
-                    #   key_bottom が二度出た(60 打鍵で 77 回)。刻み 0.5 ms 以下では離れないので、刻みの粗さによるもの。
-                    #   10〜15 N/mm と臨界減衰付近の組では、位相をずらした 150 打鍵(60〜400 gf)で二度出しなし。
-                    # 実物のパンチングは非線形(押すほど硬い)とされるが、P1 では線形で近似する。
-                    # 注意: 400 gf では前端が 1 ステップで約 1.1 mm 進むので、当たった直後の「最大の食い込み」は
-                    #   どの位置のステップで当たったかで 0.5〜1.1 mm ばらつく(1 ms の刻みの限界。硬さだけでは決まらない)。
+    assumed: true   # P1 の仮置きのまま(1 ms の刻みで二度出しが出ない値)。論文の表 A.8 接触 2 は 3 次式
+                    #   f = 4.41E10·x³ − 1.02E7·x² + 1.57E4·x [N, m](0.5 mm で 約 39 N/mm)で、これより硬い。
+                    #   P1 の注: 20 N/mm で 1 ms の刻みのため当たった直後に数値上の跳ね返りが出た。
   damping_N_s_per_mm:
     value: 0.045
-    assumed: true   # 仮置き(45 N·s/m)。臨界減衰 2√(k·m) ≈ 45 N·s/m とほぼ同じ。c·dt/m ≈ 0.87(< 1: 1 を超えると
-                    #   1 ステップで速度の向きが反転し、数値上の振動になる)
+    assumed: true   # P1 の仮置きのまま(45 N·s/m)。c·dt/m < 1 を保つ
   backup_beyond_felt_mm:
     value: 3.0
     assumed: false  # 設計上の値: 硬いストッパー(ジョイントの可動範囲)をフェルトの接触位置からさらに 3 mm 先に置く(予備)
 
 back_rail:
   # バックレールのクロス。鍵の後端の下にあり、休止位置を決める(鍵は後ろ側が重いので、ここに載って休む)。
-  # 実装はハプシコードの back_felt と同じ(_back_felt_torque)。
-  from_tail_mm:
-    value: 20
-    assumed: true   # クロスの中心が後端から何 mm か(r = 支点から 200 mm)。仮置き
+  center_mm:
+    value: [-203.7, -10.5]
+    assumed: false  # 表 A.2 Pg5(円の中心、半径 5.0 mm)
+  radius_mm:
+    value: 5.0
+    assumed: false  # 表 A.2 Pg5
+  key_line_point_mm:
+    value: [-220.8, 1.0]
+    assumed: false  # 表 A.3 Pk5(鍵の後端の下面の線の点)
+  key_line_normal_coef:
+    value: [-0.041, -0.999]
+    assumed: false  # 表 A.3 Pk5 の単位法線。休止の角度は「この線が Pg5 の円に接する角度」(コードで計算)
   stiffness_N_per_mm:
     value: 10.0
-    assumed: true   # 仮置き。後端で見た等価質量 m = I/r² ≈ 67 g、k·dt²/m ≈ 0.15。休止時の縮み ≈ 0.04 mm
+    assumed: true   # P1 の仮置きのまま。論文の表 A.8 接触 3 は 3 次式(c = 1.57E4 → 小さい縮みで 約 6.5 N/mm)
   damping_N_s_per_mm:
     value: 0.060
-    assumed: true   # 仮置き(60 N·s/m)。臨界減衰 2√(k·m) ≈ 52 N·s/m の約 1.15 倍(過減衰: 戻ったとき跳ね返らない)。
-                    # c·dt/m ≈ 0.9(< 2)
+    assumed: true   # P1 の仮置きのまま(60 N·s/m)
   backup_beyond_felt_mm:
     value: 1.5
     assumed: false  # 設計上の値: ジョイントの可動範囲の下限を、休止位置から後端で 1.5 mm 先に置く(予備)
@@ -110,7 +133,7 @@ damping:
     assumed: true   # 支点まわりの粘性減衰(ハプシコードと同じ暴れ止めの仮置き)。静的な DW/UW には効かない
 
 rails:
-  # 見た目だけ(衝突形状なし)。高さは鍵の下面からの隙間
+  # 見た目だけ(衝突形状なし)
   balance_rail_rgba: [0.45, 0.30, 0.18, 1]
   front_rail_rgba:   [0.45, 0.30, 0.18, 1]
   back_rail_rgba:    [0.45, 0.30, 0.18, 1]
@@ -121,7 +144,7 @@ rails:
 input:
   press_force_gf:
     value: 120
-    assumed: true   # 「中くらい」の押す力の仮置き(DW 50 gf の 2 倍余り)。沈み 10.0 mm はこの力で合わせる。GUI の既定
+    assumed: true   # 「中くらいの」押す力の仮置き。沈み(P1 は 10.0 mm、P2 は仮の沈み)はこの力で合わせる。GUI の既定
   press_ramp_s: {value: 0.01, assumed: true}   # 力を 0 → 最大 にする時間(ハプシコードと同じ)
   hold_s:       {value: 0.30, assumed: true}   # 押したまま保持する時間(100 回のテスト)
   rest_s:       {value: 0.40, assumed: true}   # 離してから次に押すまでの時間(100 回のテスト)

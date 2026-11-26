@@ -1,0 +1,146 @@
+# ピアノ アクション(1鍵・C4)機構仕様書 — P2(ハンマー直結)
+#
+# 単位: 長さ mm / 質量 g / 力 gf / 慣性 g·cm² / トルク N·mm / 時間 s。キー名の末尾が単位(src/physics/units.py)。
+# 出典: Hirschkorn (2004) "Dynamic Model of a Piano Action Mechanism" 付録 A(Boston GP-178 の鍵 52 の実測)。
+#   原本 reference/papers/hirschkorn2004.pdf(コミットしない)。「表 A.x、点 Pxx」は原本の表と点の名前。原本の値は m・kg。ここでは mm・g。
+#
+# 座標(論文の 2 次元): X = 手前(奏者側)が正、Y = 上が正、角度は反時計回り(図 A.1 の紙面で)が正。
+#   各部品の点は、その部品の座標で書かれている(図 A.1)。部品の座標の原点 = その部品の回転軸:
+#     鍵 = 地面の Pg1、ウィペン = 地面の Pg2、ハンマー = 地面の Pg3、ジャック = ウィペンの Pw2、レペティション = ウィペンの Pw3。
+#   (各部品の点の番号が 2 から始まり、原点 = 1 番目の点 = ピンになっている。図 A.1 の座標の矢印もピンにある)
+#   角度 0 のとき、部品の座標の向きは地面の座標と同じ。休止時の角度は論文に数値がないので、コード(src/physics/piano/geometry.py)が
+#   接触の幾何(鍵 → バックレール、ウィペン → キャプスタン、ジャック → 止め、ハンマー → ジャック)から求める。
+#   確かめ: こうして組むと、休止時のハンマーと弦の距離 47.0 mm(論文の調整値 48.0 mm)、ジャックの右側とナックルの右端の差 1.7 mm
+#   (調整 3「そろえる」)、鍵の前端の沈み 9.3 mm(調整 1「10.0 mm」)になり、図 A.1 の地面の図とも合う。
+# PyBullet: x = −X、z = Y + sim.pivot_height(key.yaml)、y = 鍵の幅の向き(論文の紙面の手前向き)。回転軸はすべて y。
+#   ウィペン・ハンマーの関節の角度 = 論文の角度(y 軸まわりの正の回転 = 論文の反時計回り)。鍵だけは前端が下がる向きを正(P1 のまま)。
+#
+# P2 で作るもの: 鍵(key.yaml)・ウィペン・ジャック(ウィペンに固定)・ハンマー・弦・ハンマーの休み(レスト)。
+# 作らないもの: エスケープメント(P3。ボタン Pg6、ジャックのばね)、バックチェックとレペティションレバー(P4)、ダンパー(P5)。
+
+ground:
+  whippen_pivot_mm:      {value: [-181.0, 52.8], assumed: false}   # 表 A.2 Pg2(ピン)
+  hammer_pivot_mm:       {value: [-88.3, 116.6], assumed: false}   # 表 A.2 Pg3(ピン)
+  string_point_mm:       {value: [-219.6, 170.6], assumed: false}  # 表 A.2 Pg9(線。法線 (0, −1) = 下向きの面 = 弦の下面。論文では動かない剛体)
+  hammer_rest_center_mm: {value: [-192.1, 76.6], assumed: false}   # 表 A.2 Pg8(円。ハンマーの休み = ハンマーレール)
+  hammer_rest_radius_mm: {value: 5.0, assumed: false}              # 表 A.2 Pg8 の半径
+  letoff_button_mm:      {value: [-58.0, 64.0], assumed: false}    # 表 A.2 Pg6(線、法線 (0, −1))。P3 で使う(P2 では使わない)
+
+whippen:
+  mass_g:              {value: 11.96, assumed: false}            # 表 A.1 Whippen
+  com_mm:              {value: [50.2, -1.8], assumed: false}     # 表 A.1(重心)
+  inertia_cm_g_cm2:    {value: 169, assumed: false}              # 表 A.1 1.69E-05 kg·m²
+  jack_pivot_mm:       {value: [98.9, -3.5], assumed: false}     # 表 A.4 Pw2(ジャックのピン)
+  repetition_pivot_mm: {value: [48.3, 27.5], assumed: false}     # 表 A.4 Pw3(レペティションのピン)。P4 で使う
+  heel_center_mm:      {value: [59.5, 3.0], assumed: false}      # 表 A.4 Pw5(円。キャプスタンが当たるヒールのクッション)
+  heel_radius_mm:      {value: 25.3, assumed: false}             # 表 A.4 Pw5 の半径(大きな丸みとして近似されている)
+  jack_stop_point_mm:  {value: [75.9, 18.9], assumed: false}     # 表 A.4 Pw4(線。ジャックの休みの止め)
+  jack_stop_normal_coef: {value: [0.969, 0.247], assumed: false} # 表 A.4 Pw4 の単位法線
+  friction_torque_Nmm: {value: 0.397, assumed: false}            # 表 A.9 Whippen A = 0.000397 N·m(動摩擦トルク。静止摩擦は論文でも入れていない)
+  depth_mm:            {value: 10.0, assumed: true}              # 幅の向きの厚み(見た目と衝突形状の長さ)。論文は 2 次元なので値なし
+  arm_thickness_mm:    {value: 8.0, assumed: true}               # 見た目の腕の太さ(図 A.1 から目分量)
+  rgba: [0.55, 0.35, 0.65, 1]                                    # 紫(docs/parts_colors.md)
+
+jack:
+  # P2 ではウィペンに固定する(休止の角度のまま)。P3 で回転 + ばね(論文 A.4 節: 0.0042 N·m のほぼ一定のばね)にする。
+  mass_g:               {value: 2.65, assumed: false}            # 表 A.1 Jack
+  com_mm:               {value: [0.8, 19.5], assumed: false}     # 表 A.1
+  inertia_cm_g_cm2:     {value: 7.78, assumed: false}            # 表 A.1 7.78E-07 kg·m²
+  top_corner_center_mm: {value: [-1.0, 49.5], assumed: false}    # 表 A.5 Pj2(複合形: 円弧 90°〜180° + その両端から延びる直線)。
+  top_corner_radius_mm: {value: 1.0, assumed: false}             #   上面 = Y 50.5 で +X 向き、左の側面 = X −2.0 で下向き。ナックルが載る
+  right_side_x_mm:      {value: 3.1, assumed: false}             # 表 A.5 Pj5(線、法線 (1, 0)。ジャックの右の側面)
+  rest_pad_center_mm:   {value: [-9.7, 30.0], assumed: false}    # 表 A.5 Pj4(円。ウィペンの止め Pw4 に当たる)
+  rest_pad_radius_mm:   {value: 5.0, assumed: false}             # 表 A.5 Pj4 の半径
+  toe_center_mm:        {value: [24.7, -5.0], assumed: false}    # 表 A.5 Pj3(円、半径 2.1。ボタンに当たるつま先)。P3 で使う。P2 は見た目だけ
+  toe_radius_mm:        {value: 2.1, assumed: false}
+  spring_torque_Nmm:    {value: 4.2, assumed: false}             # A.4 節(0.0042 N·m、ほぼ一定)。P3 で使う
+  collision_height_mm:  {value: 20.0, assumed: true}             # 衝突形状にする上端からの長さ(ナックルに当たる部分だけ。下は見た目だけ)
+  depth_mm:             {value: 10.0, assumed: true}             # 幅の向きの厚み。論文に値なし
+  rgba: [0.95, 0.55, 0.10, 1]                                    # 橙(docs/parts_colors.md)
+
+hammer:
+  mass_g:               {value: 11.74, assumed: false}           # 表 A.1 Hammer(シャンク + 頭 + ナックル)
+  com_mm:               {value: [-102.2, 14.5], assumed: false}  # 表 A.1
+  inertia_cm_g_cm2:     {value: 290, assumed: false}             # 表 A.1 2.90E-05 kg·m²
+  knuckle_center_mm:    {value: [-17.0, -9.1], assumed: false}   # 表 A.7 Ph2(円。ジャックに載る)
+  knuckle_radius_mm:    {value: 4.4, assumed: false}             # 表 A.7 Ph2 の半径
+  strike_center_mm:     {value: [-132.1, 35.6], assumed: false}  # 表 A.7 Ph4(円。弦を打つ頭の先の丸み)
+  strike_radius_mm:     {value: 10.2, assumed: false}            # 表 A.7 Ph4 の半径
+  tail_center_mm:       {value: [-81.3, -2.5], assumed: false}   # 表 A.7 Ph3(円、半径 54.9。頭の後ろ = バックチェックに当たる)。P4 で使う
+  tail_radius_mm:       {value: 54.9, assumed: false}
+  shank_bottom_point_mm: {value: [-110.0, -3.1], assumed: false} # 表 A.7 Ph5(線、法線 (0, −1)。シャンクの下面 = ハンマーの休みに載る)
+  friction_torque_Nmm:  {value: 1.01, assumed: false}            # 表 A.9 Hammer A = 0.00101 N·m
+  # 見た目(論文に値なし。図 A.1 から目分量)
+  shank_thickness_mm:   {value: 6.2, assumed: true}              # Ph5 の Y = −3.1 を下面とし、軸に対称とした
+  head_bottom_y_mm:     {value: -40.0, assumed: true}            # 頭の下端(図 A.1 で Ph3 の先)
+  depth_mm:             {value: 12.0, assumed: true}             # 幅の向き(頭・ナックル)。論文に値なし
+  head_rgba:  [0.92, 0.92, 0.80, 1]                              # 頭(フェルト): 生成りの白
+  shank_rgba: [0.65, 0.45, 0.25, 1]                              # シャンク: 濃い木の色
+  knuckle_rgba: [0.20, 0.20, 0.20, 1]                            # ナックル(革): 黒に近い灰
+
+regulation:
+  # 調整値(論文 2.3 節は Steinway の手順で調整した、とある)。P2 のコードは blow_distance と letoff を使う。
+  blow_distance_mm:
+    value: 46.5
+    assumed: true   # 打弦距離(休止時のハンマーと弦の距離)。Nakamura "Grand action set up" の目安 46〜47 mm の中央。
+                    # Hirschkorn 2.3 節の調整 2 は 48.0 mm(キャプスタンで合わせる)。論文の座標をそのまま組むと 47.0 mm。
+                    # コードはキャプスタンの高さを変えてこの値に合わせる(調整 2 と同じやり方。変えた量は報告に出す)。
+  letoff_mm:
+    value: 2.0
+    assumed: true   # レットオフ(ジャックが外れるときのハンマーと弦の距離)。Nakamura の目安。
+                    # Hirschkorn 2.3 節の調整 5 は 1.0 mm。P2 では「仮の沈み」を決めるのに使う(ジャックは外れない)
+  # 参考(P4 で使う): 2.3 節の調整 6 ドロップ 3.0 mm、調整 7 バックチェック 15.0 mm(中くらいの打鍵で)。
+
+p2:
+  # P2 だけの仮の沈み: エスケープメントがないので、鍵を 10 mm 沈めるとジャックがハンマーを弦に押し付けてしまう。
+  # 代わりに「ジャックに乗ったハンマーが弦の letoff (2 mm) 手前で止まる沈み」まで沈めて止める。値はコードが求める
+  # (geometry.py の p2_dip。key.yaml の input.press_force で押して止まったときの沈み)。
+  # P3 で 10 mm に戻す(key.yaml の key_dip)。コードは regulation.letoff をハンマーと弦の距離として使う(ここに数値は書かない)。
+  {}
+
+lead:
+  # 鍵の前側の鉛(キーリード)。質量はコードが逆算する: アクションを載せた状態の DW が target になるように。
+  # Hirschkorn の鍵の質量(120.08 g)には元の鉛が含まれていると考えられるので、ここで求めるのは「元の鍵に足す(負なら減らす)鉛」。
+  center_mm:
+    value: [150.0, 13.0]
+    assumed: true   # 鉛の位置(鍵の座標)。論文に値なし。支点と前端の間の、厚みの中央に置いた
+  target_down_weight_gf:
+    value: 50
+    assumed: true   # 目標の DW(P1 と同じ、調律師向けの一般値。資料未確認)
+
+key_friction:
+  torque_Nmm: {value: 12.2, assumed: false}   # 表 A.9 Key A = 0.0122 N·m(支点の動摩擦トルク)。P2 では P1 の逆算の摩擦の代わりにこれを使う
+
+contacts:
+  # PyBullet の剛体の接触(ハプシコードの鍵 → ジャックと同じ方法)。円は y 向きのカプセル(断面が円)で表す。
+  # Bullet の摩擦係数は 2 つの物体の積で効く(docs/pybullet_notes.md 8 節)。ウィペンを 1.0 にし、相手側に目標の値を入れる。
+  capstan_heel:
+    lateral_friction_coef: {value: 0.167, assumed: false}   # 表 A.8 接触 1(Pk3–Pw5)の A(動摩擦係数)
+    restitution_coef:      {value: 0.0, assumed: true}      # 布と革。跳ねない(ハプシコードの鍵 → ジャックと同じ)
+  knuckle_jack:
+    lateral_friction_coef: {value: 0.177, assumed: false}   # 表 A.8 接触 7(Pj2–Ph2)の A
+    restitution_coef:      {value: 0.0, assumed: true}
+  # 自前の「ばね + 減衰」(PyBullet の衝突に任せない)。食い込み d から F = k·d + c·ḋ(F ≥ 0)を毎ステップ計算し、関節のトルクで与える。
+  hammer_string:
+    stiffness_N_per_mm:
+      value: 5.0
+      assumed: true   # 1 ms の刻みで安定に解ける硬さ。打点で見たハンマーの等価質量 m = I/r² ≈ 7.6 g に対し k·dt²/m ≈ 0.66(< 1)。
+                      # 論文の表 A.8 接触 12 は f = 1.81E10·x³ + 8.19E7·x² + 1.16E4·x [N, m](1 mm で 約 230 N/mm)で、
+                      #   これは 1 ms では解けない(k·dt²/m ≈ 30)。実物よりずっと柔らかい → 食い込みが大きく、触れている時間が長い。
+    damping_N_s_per_mm:
+      value: 0.0025
+      assumed: true   # 2.5 N·s/m。減衰比 ζ = c / (2√(k·m)) ≈ 0.2(跳ね返りの速さの比が 0.5 前後になる見込み)。c·dt/m ≈ 0.33(< 1)。
+                      # 論文は接触 12 の減衰を「跳ね返りの速さがほぼ正しくなるよう」繰り返し調整した(D = 0.175 s/m)。値はなし
+  hammer_rest:
+    stiffness_N_per_mm:
+      value: 2.39
+      assumed: false  # 表 A.8 接触 13(Ph5–Pg8)の 1 次の係数 c = 2.39E3 N/m(縮みが小さいときの傾き)。3 次式の残りは使わない(線形)
+    damping_N_s_per_mm:
+      value: 0.010
+      assumed: true   # 10 N·s/m。シャンクで見た等価質量 ≈ 13 g に対しほぼ臨界減衰(c·dt/m ≈ 0.8)
+
+string:
+  diameter_mm:  {value: 1.05, assumed: true}   # C4 の弦の太さ(見た目だけ。一般的な値。資料未確認)
+  length_mm:    {value: 120.0, assumed: true}  # 見た目の長さ(実物は 約 0.6 m。画面に収まる長さだけ描く)
+  rgba: [0.80, 0.80, 0.85, 1]                  # 銀(ハプシコードの弦と同じ)
+  rest_rail_rgba: [0.35, 0.25, 0.20, 1]        # ハンマーの休み(レール)。焦げ茶
