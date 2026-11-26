@@ -161,9 +161,12 @@ class KeyJackAssembly:
     """鍵 1 本 + ジャック + 弦 + レール。毎ステップ set_front_force() → step() → sample()。"""
 
     def __init__(self, kp: KeyParams, sim: SimParams, jp: JackParams, client: int,
-                 pp: PlectrumParams | None = None, tp: TongueParams | None = None):
+                 pp: PlectrumParams | None = None, tp: TongueParams | None = None,
+                 pivot_xy: tuple[float, float] = (0.0, 0.0), wood_rgba: tuple | None = None):
         """pp: 爪のパラメータ。None なら爪なし(H2 と同じ構成)。
-        tp: タングのパラメータ。None ならタングなし(爪はジャックに直接つく。H3 と同じ構成)。爪なしならタングも付けない。"""
+        tp: タングのパラメータ。None ならタングなし(爪はジャックに直接つく。H3 と同じ構成)。爪なしならタングも付けない。
+        pivot_xy, wood_rgba: H6 で鍵を並べるときの支点の位置と鍵の色(HarpsichordKey に渡す)。
+          ジャック・弦・レールは支点からの相対位置で置くので、支点を動かせば 1 鍵分がまとめて動く。"""
         self.kp, self.sim, self.jp, self.cid = kp, sim, jp, client
         self.pp = pp
         self.tp = tp if pp is not None else None
@@ -172,7 +175,8 @@ class KeyJackAssembly:
         g = abs(sim.gravity)
         self.jack_x = kp.tail_x - jp.from_key_tail  # 支点からジャック中心までの距離(てこの後ろ側の腕)
         # ジャックの重さが鍵を戻す向きに効く(接触で伝わる)。事前チェックにだけ渡す。
-        self.key = HarpsichordKey(kp, sim, client, extra_return_moment=jp.mass * g * self.jack_x)
+        self.key = HarpsichordKey(kp, sim, client, extra_return_moment=jp.mass * g * self.jack_x,
+                                  pivot_xy=pivot_xy, wood_rgba=wood_rgba)
         if kp.tail_enabled:
             raise ValueError("H2 では鍵の後端荷重を無効にする(key.yaml の tail_load.enabled: false)")
 
@@ -444,6 +448,15 @@ class KeyJackAssembly:
         return max(0.0, jp.rail_felt_stiffness * d + jp.rail_felt_damping * v)
 
     def step(self) -> None:
+        """1 鍵だけのとき: 力を与えて 1 ステップ進める。"""
+        self.apply_inputs()
+        p.stepSimulation(physicsClientId=self.cid)
+
+    def apply_inputs(self) -> None:
+        """この 1 ステップに効く力・トルク(鍵・布・レールのフェルト・爪・タング)を与える。stepSimulation は呼ばない。
+
+        H6: 13 鍵では、全部の鍵の apply_inputs() を呼んでから stepSimulation を 1 回だけ呼ぶ(src/physics/keyboard.py)。
+        """
         cid = self.cid
         self.key.apply_inputs()
         # PyBullet のモーターはばねにならないので、ばねの力は毎ステップ自分で計算して与える(CLAUDE.md の方針)。
@@ -465,20 +478,13 @@ class KeyJackAssembly:
             psi, om_t, _, _ = p.getJointState(self.jack, TONGUE_LINK, physicsClientId=cid)
             tau, self.tg_stop_torque = self.tp.torque(psi, om_t)
             p.setJointMotorControl2(self.jack, TONGUE_LINK, p.TORQUE_CONTROL, force=tau, physicsClientId=cid)
-        p.stepSimulation(physicsClientId=cid)
 
     def settle(self, seconds: float = 0.3) -> None:
         """力を加えずに置いて、休止位置に落ち着かせる。その後のジャックの高さを休止の基準にする。"""
-        self.set_front_force(0.0)
-        n = int(round(seconds / self.sim.time_step))
-        for _ in range(n):
-            self.step()
-        if self.kp.back_enabled:
-            # バックタッチの面を微調整して、前端 0 mm(鍵が水平)で釣り合わせる。
-            # 生成時の見積もり(ジャックの重さ全部が鍵に載る)は、ダンパーの一部が弦に載る分だけ大きい。ずれを 1 回で直す
-            self.key.calibrate_back_felt(self.key.joint_state()[0])
-            for _ in range(n):
-                self.step()
+        settle_together([self], seconds)
+
+    def record_rest(self) -> None:
+        """settle の最後: 今の状態を休止の基準として覚える(settle_together から呼ぶ)。"""
         self.jack_rest_z = self.jack_bottom_z()
         self.rest_angle_settled = self.key.joint_state()[0]
         self.key.front_rest_z = self.key.front_point_world()[2]
@@ -594,13 +600,38 @@ class KeyJackAssembly:
 
 
 
-def build(client: int, time_step: float | None = None, plectrum: bool | None = None,
-          tongue: bool | None = None, backtouch: bool | None = None) -> tuple[KeyJackAssembly, InputParams, list[str]]:
-    """仕様書を読んで組み立てる(テストと GUI の共通入口)。time_step で仕様のタイムステップを上書きできる。
+def settle_together(asms: list[KeyJackAssembly], seconds: float = 0.3) -> None:
+    """鍵(1 本〜13 本)を力を加えずに置いて休止位置に落ち着かせる。1 ステップごとに全部の鍵の力を与えてから 1 回進める。"""
+    if not asms:
+        return
+    cid, dt = asms[0].cid, asms[0].sim.time_step
+    n = int(round(seconds / dt))
 
-    plectrum: 爪を付けるか。None なら plectrum.yaml の enabled に従う。H1・H2 のテストは False を渡す。
-    tongue:   タングを付けるか。None なら tongue.yaml の enabled に従う。H3 のテストは False を渡す(爪はジャックに直接)。
-    backtouch: 休止側のフェルトを付けるか。None なら key.yaml の back_felt.enabled。False で H5 までの状態(可動範囲で止める)。
+    def run() -> None:
+        for _ in range(n):
+            for a in asms:
+                a.apply_inputs()
+            p.stepSimulation(physicsClientId=cid)
+
+    for a in asms:
+        a.set_front_force(0.0)
+    run()
+    if any(a.kp.back_enabled for a in asms):
+        # バックタッチの面を微調整して、前端 0 mm(鍵が水平)で釣り合わせる。
+        # 生成時の見積もり(ジャックの重さ全部が鍵に載る)は、ダンパーの一部が弦に載る分だけ大きい。ずれを 1 回で直す
+        for a in asms:
+            if a.kp.back_enabled:
+                a.key.calibrate_back_felt(a.key.joint_state()[0])
+        run()
+    for a in asms:
+        a.record_rest()
+
+
+def load_mechanism(time_step: float | None = None, plectrum: bool | None = None, tongue: bool | None = None,
+                   backtouch: bool | None = None):
+    """仕様書を読んで、1 鍵分の機構のパラメータをそろえる(build と H6 の鍵盤で共通)。
+
+    戻り値: (kp, sim, inp, jp, pp または None, tp または None, assumed の一覧)
     """
     kp, sim, inp, a_key = load_params()
     if backtouch is not None and backtouch != kp.back_enabled:
@@ -616,5 +647,18 @@ def build(client: int, time_step: float | None = None, plectrum: bool | None = N
     use = pp.enabled if plectrum is None else plectrum
     tp, a_tg = load_tongue_params(sim.time_step)
     use_t = use and (tp.enabled if tongue is None else tongue)
-    asm = KeyJackAssembly(kp, sim, jp, client, pp if use else None, tp if use_t else None)
-    return asm, inp, ["key." + x for x in a_key] + a_jack + (a_pl if use else []) + (a_tg if use_t else [])
+    assumed = ["key." + x for x in a_key] + a_jack + (a_pl if use else []) + (a_tg if use_t else [])
+    return kp, sim, inp, jp, pp if use else None, tp if use_t else None, assumed
+
+
+def build(client: int, time_step: float | None = None, plectrum: bool | None = None,
+          tongue: bool | None = None, backtouch: bool | None = None) -> tuple[KeyJackAssembly, InputParams, list[str]]:
+    """仕様書を読んで組み立てる(テストと GUI の共通入口)。time_step で仕様のタイムステップを上書きできる。
+
+    plectrum: 爪を付けるか。None なら plectrum.yaml の enabled に従う。H1・H2 のテストは False を渡す。
+    tongue:   タングを付けるか。None なら tongue.yaml の enabled に従う。H3 のテストは False を渡す(爪はジャックに直接)。
+    backtouch: 休止側のフェルトを付けるか。None なら key.yaml の back_felt.enabled。False で H5 までの状態(可動範囲で止める)。
+    """
+    kp, sim, inp, jp, pp, tp, assumed = load_mechanism(time_step, plectrum, tongue, backtouch)
+    asm = KeyJackAssembly(kp, sim, jp, client, pp, tp)
+    return asm, inp, assumed

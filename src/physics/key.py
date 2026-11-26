@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pybullet as p
@@ -22,6 +22,19 @@ DEFAULT_SPEC = PROJECT_ROOT / "spec" / "harpsichord" / "key.yaml"
 
 KEY_LINK = 0   # 鍵のリンク番号(= 回転ジョイント番号)
 TAIL_LINK = 1  # 後端荷重のリンク番号
+
+
+@dataclass(frozen=True)
+class KeyAddon:
+    """鍵に載せる箱(H6)。白鍵の頭の板(見た目だけ、質量 0)や、黒鍵の黒い上物・鉛(質量あり)。
+
+    center は鍵のリンク座標(支点が原点、+x が後端側)での箱の中心。衝突形状は持たない(指で押す力は前端に直接与えるため)。
+    mass > 0 のものは鍵と一体の剛体として、戻りのモーメントと慣性に入る。
+    """
+    mass: float
+    center: tuple[float, float, float]
+    half: tuple[float, float, float]
+    rgba: tuple[float, float, float, float] | None = None   # None = 見た目なし(鉛は鍵の中に埋め込む想定)
 
 
 @dataclass(frozen=True)
@@ -48,6 +61,7 @@ class KeyParams:
     back_stiffness: float = 0.0
     back_damping: float = 0.0
     back_backup: float = 0.0
+    addons: tuple[KeyAddon, ...] = field(default=())   # H6: 載せる箱(既定なし = H1〜H5 と同じ)
 
     # --- 仕様から導かれる値(支点を原点にした x 座標、+x が後端側) ---
     @property
@@ -106,11 +120,16 @@ class KeyParams:
             return self.rest_angle
         return math.asin(math.sin(self.rest_angle) - self.back_backup / self.back_r)
 
+    @property
+    def addon_mass(self) -> float:
+        return sum(a.mass for a in self.addons)
+
     def return_moment(self, g: float) -> float:
         """支点まわりの重力モーメント [N·m](休止へ戻す向きを正)。正でないと鍵は戻らない。"""
         m = self.key_mass * self.key_com_x
         if self.tail_enabled:
             m += self.tail_mass * self.tail_load_x
+        m += sum(a.mass * a.center[0] for a in self.addons)
         return g * m
 
     def inertia_about_pivot(self) -> float:
@@ -120,7 +139,29 @@ class KeyParams:
         if self.tail_enabled:
             z = self.thickness / 2 + self.tail_size / 2
             i += self.tail_mass * (self.tail_size**2 / 6 + self.tail_load_x**2 + z**2)
+        for a in self.addons:
+            # 箱の y 軸まわりの慣性 m(a²+c²)/3(半分の長さ a, c)+ 平行軸の定理
+            i += a.mass * ((a.half[0] ** 2 + a.half[2] ** 2) / 3 + a.center[0] ** 2 + a.center[2] ** 2)
         return i
+
+    def composite_inertial(self) -> tuple[float, list[float], list[float]]:
+        """鍵 + 質量のある addon を 1 つの剛体にしたときの (質量, 重心(リンク座標), 重心まわりの慣性の対角)。
+
+        addon の質量があるときだけ使う(質量 0 なら PyBullet が衝突形状から計算する H1〜H5 のままにする)。
+        慣性は各箱の重心まわりの値 + 平行軸の定理。回るのは y 軸まわりだけなので、Iyy が正しければよい。
+        """
+        parts = [(self.key_mass, (self.key_com_x, 0.0, 0.0), (self.length / 2, self.width / 2, self.thickness / 2))]
+        parts += [(a.mass, a.center, a.half) for a in self.addons if a.mass > 0]
+        m = sum(pm for pm, _, _ in parts)
+        c = [sum(pm * pc[i] for pm, pc, _ in parts) / m for i in range(3)]
+        diag = [0.0, 0.0, 0.0]
+        for pm, pc, ph in parts:
+            d = [pc[i] - c[i] for i in range(3)]
+            hx, hy, hz = ph
+            diag[0] += pm * ((hy**2 + hz**2) / 3 + d[1] ** 2 + d[2] ** 2)
+            diag[1] += pm * ((hx**2 + hz**2) / 3 + d[0] ** 2 + d[2] ** 2)
+            diag[2] += pm * ((hx**2 + hy**2) / 3 + d[0] ** 2 + d[1] ** 2)
+        return m, c, diag
 
 
 @dataclass(frozen=True)
@@ -164,9 +205,12 @@ def load_params(path: str | Path = DEFAULT_SPEC) -> tuple[KeyParams, SimParams, 
 class HarpsichordKey:
     """鍵1本。毎ステップ step() を呼ぶ前に set_front_force() で前端の力を決める。"""
 
-    def __init__(self, params: KeyParams, sim: SimParams, client: int, extra_return_moment: float = 0.0):
+    def __init__(self, params: KeyParams, sim: SimParams, client: int, extra_return_moment: float = 0.0,
+                 pivot_xy: tuple[float, float] = (0.0, 0.0), wood_rgba: tuple | None = None):
         """extra_return_moment: 鍵の外から加わる戻りのモーメント [N·m](H2 ではジャックの重さ)。
-        鍵が戻るかどうかの事前チェックにだけ使う(力そのものは接触で伝わる)。"""
+        鍵が戻るかどうかの事前チェックにだけ使う(力そのものは接触で伝わる)。
+        pivot_xy: 支点のワールドの (x, y) [m](H6 で鍵を横に並べる・黒鍵の支点をずらすため。既定は H1〜H5 と同じ原点)。
+        wood_rgba: 鍵の木の部分の色(None = H1〜H5 と同じ)。"""
         self.kp = params
         self.sim = sim
         self.cid = client
@@ -177,7 +221,8 @@ class HarpsichordKey:
         # タイムステップは設定項目。外力・トルクはこの1ステップの間だけ効く。
         p.setTimeStep(sim.time_step, physicsClientId=client)
 
-        self.pivot_world = (0.0, 0.0, sim.pivot_height)
+        self.pivot_world = (pivot_xy[0], pivot_xy[1], sim.pivot_height)
+        self.wood_rgba = list(wood_rgba) if wood_rgba is not None else [0.85, 0.75, 0.55, 1]
         self.body = self._build()
         self._front_force = 0.0
         self.felt_force = 0.0  # 直前のステップで前端のフェルトが押し返した力 [N](ログ用)
@@ -202,8 +247,20 @@ class HarpsichordKey:
         # (ジョイントはリンク座標の原点にできるため、原点を支点に置きたい)
         key_col = p.createCollisionShape(p.GEOM_BOX, halfExtents=half,
                                          collisionFramePosition=[kp.key_com_x, 0, 0], physicsClientId=cid)
-        key_vis = p.createVisualShape(p.GEOM_BOX, halfExtents=half, rgbaColor=[0.85, 0.75, 0.55, 1],
+        key_vis = p.createVisualShape(p.GEOM_BOX, halfExtents=half, rgbaColor=self.wood_rgba,
                                       visualFramePosition=[kp.key_com_x, 0, 0], physicsClientId=cid)
+        # H6: 見た目の板(白鍵・黒鍵の頭)は、色ごとに別のリンク(固定ジョイント、質量 0、衝突なし)にする。
+        # なぜ: 1 つのリンクに createVisualShapeArray で色の違う箱をまとめると、GUI(OpenGL)では全部が最初の箱の色
+        # (鍵の木の色)で描かれる。DIRECT の getCameraImage(TinyRenderer)では箱ごとの色が出るので気づきにくい。
+        # changeVisualShape(shapeIndex=...) でも箱ごとには変えられなかった(リンク全体が同じ色になる)。
+        shown = [a for a in kp.addons if a.rgba is not None]
+        groups: dict[tuple, list[KeyAddon]] = {}
+        for a in shown:
+            groups.setdefault(tuple(a.rgba), []).append(a)
+        head_viss = [p.createVisualShapeArray(
+            shapeTypes=[p.GEOM_BOX] * len(g), halfExtents=[list(a.half) for a in g],
+            rgbaColors=[list(rgba)] * len(g), visualFramePositions=[list(a.center) for a in g],
+            physicsClientId=cid) for rgba, g in groups.items()]
         # 支点の見た目(バランスピンの代わりの細い円柱。y 方向に向けるため x 軸まわりに 90° 回す)
         pin_vis = p.createVisualShape(p.GEOM_CYLINDER, radius=0.002, length=kp.width * 2,
                                       rgbaColor=[0.3, 0.3, 0.3, 1],
@@ -214,6 +271,9 @@ class HarpsichordKey:
         cols, viss = [key_col], [key_vis]
         positions = [[0, 0, 0]]                      # 鍵のリンク座標 = 支点(base の原点)
         inertial_pos = [[kp.key_com_x, 0, 0]]        # 重心は支点からずれている
+        if kp.addon_mass > 0:
+            m_all, com, _ = kp.composite_inertial()  # 黒鍵: 上物と鉛を含めた質量・重心
+            masses, inertial_pos = [m_all], [com]
         parents = [0]                                # 0 = base
         joint_types = [p.JOINT_REVOLUTE]
         # 軸を -y にすると、右手系で「前端(-x)が下がる」回転が正の角度になる
@@ -231,6 +291,17 @@ class HarpsichordKey:
             parents.append(KEY_LINK + 1)  # linkParentIndices は「base=0、link i = i+1」の番号付け
             joint_types.append(p.JOINT_FIXED)
             axes.append([0, 0, 1])
+        for vis in head_viss:
+            # 見た目だけのリンク: 質量 0・衝突形状なしなので、鍵の力学(質量・重心・慣性・接触)は変わらない。
+            # リンク座標 = 鍵のリンク座標(支点)。板の位置は KeyAddon.center(支点基準)のまま
+            cols.append(-1)
+            viss.append(vis)
+            masses.append(0.0)
+            positions.append([0, 0, 0])
+            inertial_pos.append([0, 0, 0])
+            parents.append(KEY_LINK + 1)
+            joint_types.append(p.JOINT_FIXED)
+            axes.append([0, 0, 1])
 
         n = len(masses)
         body = p.createMultiBody(
@@ -246,6 +317,10 @@ class HarpsichordKey:
         for link in range(n):
             # 既定の線形/角減衰(0.04)を切り、減衰は仕様の値だけにする(何が効いているか分かるように)
             p.changeDynamics(body, link, linearDamping=0, angularDamping=0, physicsClientId=cid)
+        if kp.addon_mass > 0:
+            # H6(黒鍵): 上物と鉛を含めた慣性にする。質量と重心は createMultiBody に渡した(上の masses / inertial_pos)。
+            # 慣性は PyBullet が衝突形状(鍵の箱だけ)から計算してしまうので、ここで合成した値に置き換える
+            p.changeDynamics(body, KEY_LINK, localInertiaDiagonal=kp.composite_inertial()[2], physicsClientId=cid)
         # 可動範囲 = 休止側と最下点側の硬いストッパー。どちらもフェルトがあればその少し外側の予備
         # (バックタッチなしのときは休止位置 = 下限で止める。H5 までの状態)
         p.changeDynamics(body, KEY_LINK, jointLowerLimit=kp.rest_limit_angle, jointUpperLimit=kp.bottom_angle,

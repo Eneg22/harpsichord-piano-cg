@@ -9,8 +9,8 @@
 | `kind` | `damper_lift` / `pluck` / `damper_touch` / `pass_down` / `key_bottom` / `jack_rail` / `key_rest`(A4) |
 | `t_sim` | 出来事が起きたシミュレーション時刻 [s] |
 | `t_wall` | イベントを作った実時間 `time.perf_counter()` [s](遅れの測定用) |
-| `key_id` | 鍵の番号(H5 は 0 のみ) |
-| `string_id` | 弦の番号(H5 は 0 のみ。1 鍵に複数の弦が付いたときに区別する) |
+| `key_id` | 鍵の番号。H6: 0 = C4 … 12 = C5(半音ごと)。鍵 k の検出器(`src/events/keyboard_events.py`)が出すので、必ずその鍵の番号になる |
+| `string_id` | 弦の番号。H6: 物理の弦は 1 鍵 1 本(8')なので 鍵 k の弦 = k。音の 4' は同じイベントで音側が鳴らす(物理の弦はない) |
 | `data` | 種類ごとの付加情報(下の表) |
 
 ## 種類

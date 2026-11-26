@@ -100,40 +100,8 @@ def wait_until(t_target: float) -> None:
         time.sleep(remain - 0.001)
     while time.perf_counter() < t_target:
         time.sleep(0)
-FLAG_NAMES = ((p.KEY_WAS_TRIGGERED, "TRIG"), (p.KEY_IS_DOWN, "DOWN"), (p.KEY_WAS_RELEASED, "REL"))
-
-
-def flag_str(state: int | None) -> str:
-    if state is None:
-        return ""
-    return "|".join(name for bit, name in FLAG_NAMES if state & bit)
-
-
-class KeyLatch:
-    """押されているかどうかを自分で保持する。
-
-    getKeyboardEvents の KEY_IS_DOWN は OS のキーリピートの影響を受けることがあるので使わない。
-    KEY_WAS_TRIGGERED(押した)と KEY_WAS_RELEASED(離した)の通知だけで状態を切り替え、
-    押したままの繰り返し通知(すでに押下中の TRIGGERED)は無視する。
-    """
-
-    def __init__(self, code: int):
-        self.code = code
-        self.down = False
-
-    def update(self, keys: dict[int, int]) -> bool:
-        st = keys.get(self.code)
-        if st is None:
-            return self.down
-        if st & p.KEY_WAS_TRIGGERED and st & p.KEY_WAS_RELEASED:
-            # 1 回の取得の間に押して離した(ごく短い打鍵)。このループだけ押したことにして取りこぼさない
-            self.down = False
-            return True
-        if st & p.KEY_WAS_TRIGGERED:
-            self.down = True
-        elif st & p.KEY_WAS_RELEASED:
-            self.down = False
-        return self.down
+# H6: KeyLatch と flag_str は入力の共通層(src/input/pc_keyboard.py)へ移した。ここでは同じものを使う
+from src.input.pc_keyboard import KeyLatch, flag_str  # noqa: E402
 
 
 def main() -> None:

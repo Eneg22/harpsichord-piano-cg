@@ -101,3 +101,34 @@ H1 の GUI で「スペースを押してから鍵が動くまで 0.2〜0.3 秒�
 - 衝突形状のないリンク(`-1`。タング)の子のリンク(爪)も、普通に衝突する(上の取り違えを直したあとで確認)。
 - 孫のリンク(ジャック → タング → 爪)は親子ではないので、ジャック本体と爪は衝突する。`setCollisionFilterPair` で外した。
 - `ER_TINY_RENDERER`(DIRECT で使う画像出力)は半透明(rgba の α)を描かない。GUI(OpenGL)での見え方は別に確かめる。
+
+## 10. 13 鍵(H6)で分かったこと
+- 衝突の組み合わせは `setCollisionFilterGroupMask(body, link, group, mask)` で絞った。鍵 k の部品はすべて group = mask = `1 << k`。
+  Bullet は (group_A & mask_B) かつ (group_B & mask_A) のときだけ組を調べる。部品の数だけの呼び出しで済み、
+  broadphase(外接箱の重なりを調べる段階)で組が捨てられる。質量 0 の物体(弦・レール)にも効く。
+  衝突形状のないリンク(鍵の base、タング)に呼んでもエラーにならない。
+- 13 鍵の 1 ステップ(DIRECT)は約 540 µs(stepSimulation 約 510 µs)。鍵の数にほぼ比例(1 鍵 34 µs、4 鍵 149 µs)。
+  絞り込みを外しても stepSimulation はほとんど変わらない(484 µs)= 時間の大半は衝突判定ではなく、拘束の解法と積分。
+  tests/h6_step_time.py で内訳と対策の候補を測る。
+- 1 回の stepSimulation で全部の鍵を進める(鍵ごとに呼ぶと 13 倍の時間が進む)。そのため KeyJackAssembly の
+  力の与え方を `apply_inputs()` に分け、`step()` は 1 鍵用の「apply_inputs + stepSimulation」にした。
+- `createVisualShapeArray` で 1 つのリンクに見た目の箱を複数付けられる(白鍵の頭の板、黒鍵の上物)。衝突形状は別。
+  **ただし GUI(OpenGL)では、配列の全部の箱が最初の箱の色で描かれる**(`rgbaColors` の 2 つ目以降が効かない)。DIRECT の
+  `getCameraImage`(TinyRenderer)では箱ごとの色が出るので、画像で確認すると気づかない。`changeVisualShape(shapeIndex=...)` でも
+  箱ごとには変わらなかった。色の違う箱は別のリンク(固定ジョイント、質量 0、衝突なし)に分けた(力学は変わらないことを確認: 差 5e-20)。
+- 質量のある部品(黒鍵の上物と鉛)を 1 つのリンクにまとめるとき、慣性は PyBullet が衝突形状(鍵の箱)から計算してしまうので、
+  合成した値を `changeDynamics(localInertiaDiagonal=...)` で与える。質量と重心は `createMultiBody` の linkMasses /
+  linkInertialFramePositions に合成した値を渡す。
+
+## 11. 描画と物理を別プロセスに分ける(H6 対策案1)
+- 構成: 描画(起動したプロセス、GUI 接続、stepSimulation なし)/ 物理(spawn の子、DIRECT 接続、1 ms ごと)/ 音声(物理の子)。
+  実装は `src/physics/keyboard_split.py`、姿勢の受け渡しは `src/physics/pose_share.py`。
+- macOS の GUI(Cocoa)はプロセスのメインスレッドでしか動かないので、起動したプロセスを描画にした。
+- 描画の模型は同じ `build_keyboard` で作り、関節の位置だけを `resetJointState` / `resetJointStatesMultiDof` で写す。
+  body の番号は接続ごとに付くので、番号ではなく「鍵の順 × 関節の順」で対応させる。
+- 姿勢は共有メモリ(`multiprocessing.Array`)に最新の 1 つだけ。13 鍵 × 5 関節の読み出しは DIRECT で約 20〜30 µs。
+- 入力は Pipe(`multiprocessing.Queue` は送るのを別スレッドに任せ、そのスレッドが GUI の握る GIL を待つため)。
+- GUI 接続の `getKeyboardEvents` は描画の待ちを含み、平均 1.1〜1.4 ms、最大 20 ms 超(描画のプロセスの中だけの話で、物理は待たない)。
+- Ctrl+C はプロセスグループ全体に届く。物理のプロセスで最初に `SIGINT` を無視にすると、spawn で起動した音声のプロセスにも
+  引き継がれ(Python は親が無視にした SIGINT を無視のままにする)、後片付けが途中で止まらない。止めるのは描画からの合図だけにした。
+- daemon のプロセスは子を持てないので、音声を起動する物理のプロセスは daemon=False。終了は描画が待つ(最後は terminate)。
