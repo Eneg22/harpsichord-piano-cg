@@ -278,7 +278,7 @@ def test_p2_stage_still_builds():
 def inertia_compare(forces=(120, 400, 1000, 3000)) -> list[tuple]:
     """ジャックの慣性の倍率を変えて、打弦の速さを比べる。倍率ごとにボタンの高さを合わせ直す(静的なレットオフを 2 mm にそろえる)。
     倍率 1 は、止めとボタンを 1 ms で解ける柔らかさ(1.0 N/mm、1.5 N/mm)にした組(水増しなしの参考)。"""
-    base, _ = load_action()
+    base, _ = load_action(stage="p3")   # P4a から既定の組み立てが p4a になったので、P3 を明示する
     cases = [("x1 soft stop/button", replace(base, jack_inertia_factor=1.0, js_k=1000.0, js_c=1.0, lb_k=1500.0, lb_c=1.5))]
     # 止めとボタンの硬さは採用値(倍率 16)のまま、慣性の倍率だけを変える(倍率 8 は k·dt²/m が 1 を超えるので、
     # 硬さも半分にした組)

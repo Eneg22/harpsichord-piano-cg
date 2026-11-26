@@ -1,9 +1,20 @@
-"""P2・P3: ピアノのアクション(1鍵、C4)。鍵 → キャプスタン → ウィペン → ジャック → ハンマー → 弦。
+"""P2・P3・P4a: ピアノのアクション(1鍵、C4)。鍵 → キャプスタン → ウィペン → ジャック → ハンマー → 弦。
 
 stage(組み立て方):
-  "p3"(既定) エスケープメント。ジャックはウィペンに回転ジョイントでつながり、つま先がレットオフボタンに当たると
-              回ってナックルの下から外れる。鍵の沈みは 10.0 mm(key.yaml の key_dip)
+  "p4a"(既定) P3 + バックチェック。弦で跳ね返って落ちてくるハンマーの尾(円 Ph3)を、鍵の後ろの面(線 Pk6)で受け止める
+  "p3"        エスケープメント。ジャックはウィペンに回転ジョイントでつながり、つま先がレットオフボタンに当たると
+              回ってナックルの下から外れる。鍵の沈みは 10.0 mm(key.yaml の key_dip)。P3 のテストが使う
   "p2"        ハンマー直結(P2 のまま)。ジャックはウィペンに固定、鍵は「仮の沈み」で止まる。P2 のテストが使う
+
+P4a のバックチェック ↔ ハンマーの尾: 自前の「ばね + 減衰 + 摩擦」(PyBullet の接触にしない)。理由:
+  ・尾は法線の向きの腕が短く(約 33 mm)、動きの大部分が面に沿う滑り(接線)になる。止めるのは主に摩擦(論文 4 章:
+    摩擦をなくすと止まらない)。論文の摩擦は静止(山 1.30)と動摩擦(0.434)が違う式 (2.10)。Bullet の摩擦係数は 1 つで、
+    2 物体の積で効く(ハンマーのリンクはナックルとジャックの摩擦 0.177 を持っているので、同じリンクで別の値にできない)
+  ・硬さを表 A.8 の 1 次の係数のまま使える(Bullet の接触の柔らかさ ERP は指定どおりにならない。pybullet_notes 7 節)
+  ・力と「捕まった」判定を毎ステップ自分で持てる(ログ・テストに使う)。弦・休み・ジャックの止めと同じやり方
+  摩擦は「付着のばね + 減衰、上限 μs·N」(静止摩擦。わずかな力の差では滑らない)、超えたら式 (2.10) の μ(s)·N で滑る。
+  陽的に計算するので、ばねと減衰は 1 ms で解ける大きさにする(contacts.backcheck_tail の説明)。
+  力: ハンマーには関節のトルク(弦・休みと合計)、鍵には接点に外力(applyExternalForce。押す指の力と同じく足し合わされる)。
 
 物体の構成(すべて別の multibody。どれも base = 質量 0 の固定点、link 0 = 回転ジョイント(軸 y)):
   鍵       … key.py の PianoKey。キャプスタン(y 向きのカプセル)を鍵のリンクの衝突形状に含める
@@ -55,7 +66,13 @@ LINK = 0                  # ウィペン・ハンマーの回転するリンク�
 JACK_LINK = 1             # P3: ジャックのリンク(ウィペンの multibody の中)
 # 衝突の組み合わせ(setCollisionFilterGroupMask): 鍵 ↔ ウィペン(キャプスタン ↔ ヒール)、ジャック ↔ ハンマー(ナックル)だけ
 GROUP_KEY, GROUP_WHIPPEN, GROUP_HAMMER, GROUP_JACK = 1, 2, 4, 8
-STAGES = ("p2", "p3")
+STAGES = ("p2", "p3", "p4a")
+ESCAPEMENT_STAGES = ("p3", "p4a")   # ジャックが回転ジョイント(エスケープメントあり)
+# 「捕まった」の判定: 打弦で弦から離れたあと、バックチェックに触れたまま、ハンマーの角速度がこれ未満のステップが CHECK_STEPS 続いた。
+#   位置 = その最初のステップの、ハンマーと弦の距離。ゆるい判定(0.5 rad/s・5 ms)にすると、当たった衝撃で鍵が 約 0.5 mm 押し戻されて
+#   沈み直す間の「折り返し点」を拾い、落ち着く位置と 2 mm ほど違った(鍵が沈み直すと、バックチェックがハンマーを押し上げる)
+CHECK_OMEGA = 0.1          # [rad/s](頭の速さで 約 15 mm/s)
+CHECK_STEPS = 10
 
 
 def q_y(angle: float) -> list[float]:
@@ -97,6 +114,33 @@ class ActionParams:
     button_y_geo: float = 0.0  # 剛体の幾何で求めた値(合わせる前)
     letoff_sim: float = 0.0    # 合わせたあとの、シミュレーションの静的なレットオフ [m]
     letoff_iters: tuple = ()   # 合わせの記録 ((ボタンの高さ, 静的なレットオフ), ...) [m]
+    # P4a: バックチェック ↔ ハンマーの尾
+    bc_k: float = 0.0          # [N/m]
+    bc_c: float = 0.0          # [N·s/m]
+    bc_mu: tuple = (0.0, 0.0, 0.0)   # 式 (2.10) の (A, B1, B2)
+    bc_vt: float = 1e-4        # 式 (2.10) の vt [m/s]
+    bc_alpha: float = 0.5      # 摩擦の減衰: 1 ステップで打ち消す滑りの速さの割合
+    bc_kt: float = 0.0         # 摩擦の付着のばね [N/m]
+    bc_mus: float = 0.0        # 静止摩擦係数(式 2.10 の山の高さ。コードが求める)
+    bc_shift: float = 0.0      # 面を法線の向きに動かす量 [m](シミュレーションで合わせた値)
+    bc_shift_geo: float = 0.0  # 剛体の幾何で求めた値(合わせる前)
+    check_sim: float = 0.0     # 合わせたあとの、120 gf で捕まった位置(ハンマーと弦の距離)[m]
+    check_iters: tuple = ()    # 合わせの記録 ((shift, 捕まった位置), ...) [m]
+
+    @property
+    def escapement(self) -> bool:
+        return self.stage in ESCAPEMENT_STAGES
+
+    @property
+    def backcheck(self) -> bool:
+        return self.stage == "p4a"
+
+
+def friction_peak(a: float, b1: float, b2: float) -> float:
+    """式 (2.10) μ(x) = A·tanh(x) + B1·x / (1 + B2·x⁴) の山の高さ(静止摩擦係数に当たる。論文: B1, B2 は山が静止摩擦係数に
+    合うように決めた)。x = s/vt なので vt によらない。"""
+    x = np.linspace(0.0, 5.0, 50001)
+    return float(np.max(a * np.tanh(x) + b1 * x / (1.0 + b2 * x ** 4)))
 
 
 def _load_action_geom(key_spec: str, action_spec: str, time_step: float | None, stage: str) -> ActionParams:
@@ -115,8 +159,8 @@ def _load_action_geom(key_spec: str, action_spec: str, time_step: float | None, 
     press = ks["input"]["press_force"]
     tmp = make_geom(ks, 0.0, addons, capstan_collision=True, capstan_dy=st.capstan_dy)
     # フロントレールに触れ始める沈み: 中くらいの力で押して止まったとき、前端の沈みが目標になるように(P1 の key_dip と同じ決め方)
-    #   P3: key_dip(10.0 mm、論文 2.3 節の調整 1)。P2: 仮の沈み p2_dip(ハンマーがジャックに載ったまま弦の letoff 手前)
-    target_dip = ks["key"]["key_dip"] if stage == "p3" else st.p2_dip
+    #   P3・P4a: key_dip(10.0 mm、論文 2.3 節の調整 1)。P2: 仮の沈み p2_dip(ハンマーがジャックに載ったまま弦の letoff 手前)
+    target_dip = st.p2_dip if stage == "p2" else ks["key"]["key_dip"]
     touch = target_dip - front_comp(tmp, press, bw)
     kp = make_geom(ks, touch, addons, capstan_collision=True, capstan_dy=st.capstan_dy)
     fr = geo.key_friction
@@ -131,20 +175,32 @@ def _load_action_geom(key_spec: str, action_spec: str, time_step: float | None, 
                         stage=stage, js_k=c["jack_stop"]["stiffness"], js_c=c["jack_stop"]["damping"],
                         lb_k=c["letoff_button"]["stiffness"], lb_c=c["letoff_button"]["damping"],
                         jack_inertia_factor=acs["jack"]["inertia_factor"],
-                        button_y=st.button_y, button_y_geo=st.button_y)
+                        button_y=st.button_y, button_y_geo=st.button_y,
+                        bc_k=c["backcheck_tail"]["stiffness"], bc_c=c["backcheck_tail"]["damping"],
+                        bc_mu=(c["backcheck_tail"]["friction_kinetic"], c["backcheck_tail"]["friction_B1"],
+                               c["backcheck_tail"]["friction_B2"]),
+                        bc_vt=c["backcheck_tail"]["friction_threshold_speed"],
+                        bc_alpha=c["backcheck_tail"]["friction_stop_fraction"],
+                        bc_kt=c["backcheck_tail"]["friction_stick_stiffness"],
+                        bc_mus=friction_peak(c["backcheck_tail"]["friction_kinetic"], c["backcheck_tail"]["friction_B1"],
+                                             c["backcheck_tail"]["friction_B2"]),
+                        bc_shift=st.backcheck_shift, bc_shift_geo=st.backcheck_shift)
 
 
 @functools.lru_cache(maxsize=8)
 def _load_action_cached(key_spec: str, action_spec: str, time_step: float | None, stage: str) -> ActionParams:
     ap = _load_action_geom(key_spec, action_spec, time_step, stage)
-    if stage == "p3":
+    if ap.escapement:
         ap = regulate_letoff_sim(ap)
+    if ap.backcheck:
+        ap = regulate_backcheck_sim(ap)   # ボタンの高さを合わせたあとで(捕まる位置は打弦の強さに関わるので)
     return ap
 
 
 def load_action(key_spec: str | Path = KEY_SPEC, action_spec: str | Path = ACTION_SPEC,
-                time_step: float | None = None, stage: str = "p3") -> tuple[ActionParams, list[str]]:
-    """仕様書から組み立ての値を作る。P3 はレットオフボタンの高さをシミュレーションで合わせる(1 秒弱。同じ引数なら 2 回目から使い回す)。"""
+                time_step: float | None = None, stage: str = "p4a") -> tuple[ActionParams, list[str]]:
+    """仕様書から組み立ての値を作る。P3・P4a はレットオフボタンの高さを、P4a はさらにバックチェックの位置を
+    シミュレーションで合わせる(数秒。同じ引数なら 2 回目から使い回す)。"""
     _, a1 = load_spec(key_spec)
     _, a2 = load_spec(action_spec)
     ap = _load_action_cached(str(key_spec), str(action_spec), time_step, stage)
@@ -164,6 +220,11 @@ class Strike:
     free_gap: float | None = None  # そのときのハンマーと弦の距離 [m](負 = ジャックに押されたまま弦に食い込んでいた)
     free_t: float | None = None    # その時刻 [s]
     jack_at_strike: bool = False   # 打弦のステップでまだジャックがナックルに触れていた(外れる前に弦に届いた)
+    # P4a: この打弦のあと(弦から離れたあと)のバックチェック
+    check_touch_gap: float | None = None   # 最初にバックチェックに触れたときのハンマーと弦の距離 [m]
+    check_touch_t: float | None = None
+    check_gap: float | None = None   # 捕まった位置(触れたまま止まった最初のステップの、ハンマーと弦の距離)[m]
+    check_t: float | None = None     # その時刻 [s]
 
     @property
     def rebound_ratio(self) -> float | None:
@@ -199,14 +260,16 @@ class PianoAction:
 
     def __init__(self, ap: ActionParams, client: int, pivot_xy: tuple[float, float] = (0.0, 0.0)):
         self.ap, self.cid, self.sim = ap, client, ap.sim
-        self.p3 = ap.stage == "p3"
+        self.p3 = ap.escapement          # エスケープメントあり(P3・P4a)
+        self.p4a = ap.backcheck          # バックチェックあり(P4a)
         geo, st = ap.geo, ap.setup
         self.dt = ap.sim.time_step
         # 鍵(アクションの重さで戻る分を、バックレールの最初の縮みの見積もりに渡す)
         kp = ap.pk.key
         g = abs(ap.sim.gravity)
         extra = st.balance["bw"] * front_arm(kp) - kp.return_moment(g)
-        self.key = PianoKey(ap.pk, ap.sim, client, pivot_xy=pivot_xy, extra_return_moment=extra)
+        pk = replace(ap.pk, extra_visuals=self._backcheck_visuals()) if self.p4a else ap.pk
+        self.key = PianoKey(pk, ap.sim, client, pivot_xy=pivot_xy, extra_return_moment=extra)
         px, py, pz = self.key.pivot_world
         self.origin = (px, py, pz)
         self.whippen_pos = self._world(geo.whippen_pivot)
@@ -219,6 +282,15 @@ class PianoAction:
             self._build_button()
         self._set_contacts()
         self._prep_p3_constants()
+        # P4a の摩擦の上限に使う、支点まわりの慣性(ハンマーは論文の値、鍵は鉛・頭の板を含む合成)
+        self.hammer_iyy_pivot = geo.hammer.inertia_about(np.zeros(2))
+        self.key_iyy_pivot = self.key.inertia_about_pivot()
+        # バックチェックの計算に使う定数(論文の座標、SI): 面の法線・面の点(調整の移動を含む)、ハンマーの支点、尾の円
+        n0 = geo.backcheck_n
+        p0 = geo.backcheck_p + ap.bc_shift * n0
+        self._bc_const = ((float(n0[0]), float(n0[1])), (float(p0[0]), float(p0[1])),
+                          (float(geo.hammer_pivot[0]), float(geo.hammer_pivot[1])),
+                          (float(geo.tail_c[0]), float(geo.tail_c[1])), float(geo.tail_r))
         # 打弦の記録
         self.log = StrikeLog()
         self.rest_pose = (kp.rest_angle, st.rest.thw, st.rest.thj, st.rest.thh)   # 幾何の休止(settle で PyBullet の値に置き換える)
@@ -228,6 +300,12 @@ class PianoAction:
         self.rest_force = 0.0
         self.button_force = 0.0
         self.stop_force = 0.0
+        self.check_force = 0.0           # P4a: バックチェックの法線力 [N](前のステップの apply_inputs で計算した値)
+        self.check_friction = 0.0        # 同じく摩擦力(ハンマーに働く向き、面に沿う向き)[N]
+        self.check_sliding = False       # 摩擦が滑りの側(μ(s)·N)だったか
+        self._bc_u = 0.0                 # 付着してからの接点の滑りの量 [m](摩擦の付着のばね)
+        self._check_still = 0            # 触れたまま止まっているステップの数
+        self.new_check = None            # このステップで「捕まった」打弦(after_step が設定。GUI の表示用)
         self._hammer_prev = (st.rest.thh, 0.0)
         self.strike_r = 0.0
         self.on_jack = True             # ジャック → ナックルの接触があるか(前のステップ)
@@ -369,12 +447,30 @@ class PianoAction:
                                     visualFramePosition=l3(((sx + 0.005) / 2, 0.0)), physicsClientId=cid)
         r = geo.strike_r
         hb = h["head_bottom_y"]
-        head = p.createVisualShapeArray(   # 頭: 先の丸み(Ph4 の円)+ その下の胴(箱)
-            shapeTypes=[p.GEOM_CYLINDER, p.GEOM_BOX], radii=[r, 0], lengths=[depth, 0],
-            halfExtents=[[0, 0, 0], [r, depth / 2, (geo.strike_c[1] - hb) / 2]],
-            rgbaColors=[list(h["head_rgba"])] * 2,
-            visualFramePositions=[l3(geo.strike_c), l3((sx, (geo.strike_c[1] + hb) / 2))],
-            visualFrameOrientations=[list(Y_TO_Y_AXIS), [0, 0, 0, 1]], physicsClientId=cid)
+        # 頭: 先の丸み(Ph4 の円)+ シャンクまでの胴(箱)+ シャンクより下の尾。尾は円 Ph3(バックチェックに当たる面)の内側だけ:
+        #   高さ 4 mm ごとの薄い箱で、奥の端を円に合わせる(箱の下の角が円の上に来る)。P3 までは頭の幅のままの箱で、
+        #   尾の奥の面が円 Ph3 より外に出ていた(見た目だけ。接触は円で計算していた)
+        top_y, right = geo.strike_c[1], sx + r
+        boxes = [((sx, top_y / 2), (r, top_y / 2))]          # (中心 X, Y), (半分の X, Y)
+        tc, tr = geo.tail_c, geo.tail_r
+        y = 0.0
+        while y > hb + 1e-9:
+            y_lo = max(hb, y - 0.004)
+            dy = abs(y_lo - tc[1])
+            if dy >= tr:
+                break
+            left = max(sx - r, tc[0] - math.sqrt(tr * tr - dy * dy))
+            if left >= right - 1e-4:
+                break
+            boxes.append((((left + right) / 2, (y + y_lo) / 2), ((right - left) / 2, (y - y_lo) / 2)))
+            y = y_lo
+        head = p.createVisualShapeArray(
+            shapeTypes=[p.GEOM_CYLINDER] + [p.GEOM_BOX] * len(boxes), radii=[r] + [0] * len(boxes),
+            lengths=[depth] + [0] * len(boxes),
+            halfExtents=[[0, 0, 0]] + [[hx, depth / 2, hy] for _, (hx, hy) in boxes],
+            rgbaColors=[list(h["head_rgba"])] * (1 + len(boxes)),
+            visualFramePositions=[l3(geo.strike_c)] + [l3(c) for c, _ in boxes],
+            visualFrameOrientations=[list(Y_TO_Y_AXIS)] + [[0, 0, 0, 1]] * len(boxes), physicsClientId=cid)
         knuckle = p.createVisualShape(p.GEOM_CYLINDER, radius=geo.knuckle_r, length=depth, rgbaColor=h["knuckle_rgba"],
                                       visualFramePosition=l3(geo.knuckle_c), visualFrameOrientation=Y_TO_Y_AXIS,
                                       physicsClientId=cid)
@@ -538,6 +634,99 @@ class PianoAction:
             tau_w += -f * (qx_j + float(o_rel[0]))
         return tau_w, tau_j
 
+    # ------------------------------------------------------------------ P4a: バックチェック
+    def _backcheck_visuals(self) -> tuple:
+        """鍵のリンクに付ける見た目(PianoKeyParams.extra_visuals の形)。フェルトの面(傾いた箱)と針金。
+        面の前の面 = 接触の線(Pk6 を shift だけ法線の向きに動かした線)。面に沿う向きの中心 = 中くらいの打鍵で尾が当たる点の近く。"""
+        ap, geo = self.ap, self.ap.geo
+        b = ap.spec["backcheck"]
+        kin = ap.kin
+        n = geo.backcheck_n
+        t = np.array([-n[1], n[0]])                                  # 面に沿う向き(上へ)
+        pt = geo.backcheck_p + ap.bc_shift * n                       # 鍵の座標の線の点
+        # 当たる点(鍵が最下点、ハンマーと弦の距離 = check_gap)を鍵の座標に写す
+        tb = kin.thk_at_dip(ap.pk.key.key_dip)
+        th = kin.thh_at_head_gap(geo.check_gap)
+        c = geo.hammer_pivot + rot(th) @ geo.tail_c
+        q = rot(-tb) @ (c - geo.tail_r * rot(tb) @ n)
+        s0 = float((q - pt) @ t)                                     # 線の点から当たる点まで(面に沿って)
+        fh, th_, dp = b["face_height"], b["thickness"], b["depth"]
+        center = pt + ((s0 + b["face_offset"]) * t) - (th_ / 2) * n   # 箱の中心: 面の後ろへ厚みの半分
+        ang = math.atan2(n[1], n[0])                                 # 箱の x 軸(論文の向き)を法線にそろえる角度
+        felt = (tuple(b["rgba"]), (th_ / 2, dp / 2, fh / 2), tuple(l3(center)), tuple(q_y(ang)))
+        # 針金: 鍵の上面から、面の下端の高さまで(まっすぐ立てた細い箱。見た目だけ)
+        bottom = center - (fh / 2) * t
+        y0 = ap.pk.key.thickness
+        wx = b["wire_x"]
+        wire = (tuple(b["wire_rgba"]), (0.0012, 0.0012, (bottom[1] - y0) / 2), tuple(l3((wx, (bottom[1] + y0) / 2))),
+                (0.0, 0.0, 0.0, 1.0))
+        arm = (tuple(b["wire_rgba"]), (abs(bottom[0] - wx) / 2 + 0.0012, 0.0012, 0.0012),
+               tuple(l3(((bottom[0] + wx) / 2, bottom[1]))), (0.0, 0.0, 0.0, 1.0))
+        return (felt, wire, arm)
+
+    def _backcheck(self, thk: float, wk: float, thh: float, wh: float) -> tuple[float, tuple, tuple]:
+        """バックチェック ↔ ハンマーの尾の力。論文の座標・角度(thk, wk は鍵の論文の角度と角速度 = 前端が上がる向きが正)。
+
+        戻り値: (ハンマーの関節のトルク, 鍵に加える力(論文の座標)[N], その点(地面の座標、原点 = 鍵の支点)[m])。
+        法線力 N = k·d + c·ḋ(d = 食い込み、N ≥ 0)。
+        摩擦(面に沿う向き): 付着している間 f = −(k_t·u + c_t·s)。u = 付着してからの接点の滑りの量、s = 滑りの速さ、
+          c_t = α·m_t/dt(1 ステップで滑りの α 倍を打ち消す減衰。m_t = 滑る向きに見た、ハンマーと鍵の直列の等価質量)。
+          |f| が μs·N(式 2.10 の山 = 静止摩擦係数)を超えたら滑る: |f| = μ(s)·N(A 以上 μs 以下)、u は付着点がついていく量に戻す。
+        なぜ付着のばねか: 減衰だけ(f ∝ s)だと、わずかな力の差でもゆっくり滑り続ける(離したあと鍵が 約 2 mm/s で戻り続けた)。
+          論文の式 (2.10) は vt が 1E-5 m/s の桁で、s = 0 付近の傾きが非常に大きく、実質的に止まる。"""
+        # 毎ステップ呼ぶので numpy の小さな配列を使わず、スカラーで計算する(numpy 版より 約 10 µs 速い)。式は同じ
+        ap = self.ap
+        self.check_force = self.check_friction = 0.0
+        (n0x, n0y), (p0x, p0y), (hx, hy), (tcx, tcy), r = self._bc_const
+        ck, sk = math.cos(thk), math.sin(thk)
+        nx, ny = ck * n0x - sk * n0y, sk * n0x + ck * n0y            # 面の法線(地面の座標)
+        ptx, pty = ck * p0x - sk * p0y, sk * p0x + ck * p0y          # 面の上の点
+        ch, sh = math.cos(thh), math.sin(thh)
+        rcx, rcy = ch * tcx - sh * tcy, sh * tcx + ch * tcy          # ハンマーの支点 → 尾の円の中心
+        cx, cy = hx + rcx, hy + rcy
+        gap = (cx - ptx) * nx + (cy - pty) * ny - r
+        if gap >= 0:
+            self._bc_u = 0.0                                          # 離れたら付着の記憶を消す
+            return 0.0, (0.0, 0.0), (0.0, 0.0)
+        # 食い込みの速さ: 尾の円の中心の、鍵の上の同じ点に対する速度の法線成分(gap を微分した式。鍵の向きの変化を含む)。
+        #   回転の速さ ω の点 r の速度 = ω·(−r_y, r_x)
+        vx, vy = -wh * rcy + wk * cy, wh * rcx - wk * cx
+        gap_rate = vx * nx + vy * ny
+        nf = max(0.0, ap.bc_k * (-gap) + ap.bc_c * (-gap_rate))
+        qx, qy = cx - r * nx, cy - r * ny                            # 接点(尾の円の上の、面に一番近い点)
+        fx, fy = nf * nx, nf * ny                                     # ハンマーに働く力(面から押し出す向き)
+        if nf > 0:
+            tx, ty = -ny, nx                                          # 面に沿う向き
+            qhx, qhy = qx - hx, qy - hy
+            sv = (-wh * qhy + wk * qy) * tx + (wh * qhx - wk * qx) * ty   # 接点の滑りの速さ(ハンマー − 鍵)
+            jh, jk = qhx * ty - qhy * tx, qx * ty - qy * tx
+            m_t = 1.0 / (jh * jh / self.hammer_iyy_pivot + jk * jk / self.key_iyy_pivot)
+            # 摩擦(付着のばね + 減衰、上限 μs·N。docstring と action.yaml の contacts.backcheck_tail):
+            #   付着している間は、触れた点からの滑りの量 u に比例して引き戻す(静止摩擦。わずかな力の差では滑らない)。
+            #   必要な力が μs·N を超えたら滑る: 力 = μ(s)·N(式 2.10)、u はその力に釣り合う量まで戻す(付着点がついていく)
+            c_t = ap.bc_alpha * m_t / self.dt
+            u = self._bc_u + sv * self.dt
+            fr = -(ap.bc_kt * u + c_t * sv)
+            if abs(fr) > ap.bc_mus * nf:
+                a, b1, b2 = ap.bc_mu
+                x = abs(sv) / ap.bc_vt
+                mu = a * math.tanh(x) + b1 * x / (1.0 + b2 * x ** 4)
+                # 滑る力: μ(s)·N(動摩擦 A 以上、静止摩擦 μs 以下)。向きは付着のばね + 減衰が引く向き
+                fr = math.copysign(min(max(mu, a), ap.bc_mus) * nf, fr)
+                # 付着点をついていかせる: ばねの分 = 滑る力 − 減衰の分(大きさは μs·N まで)
+                lim = ap.bc_mus * nf / ap.bc_kt
+                u = max(-lim, min(lim, -(fr + c_t * sv) / ap.bc_kt))
+                self.check_sliding = True
+            else:
+                self.check_sliding = False
+            self._bc_u = u
+            fx, fy = fx + fr * tx, fy + fr * ty
+            self.check_friction = fr
+        else:
+            self._bc_u = 0.0
+        self.check_force = nf
+        return (qx - hx) * fy - (qy - hy) * fx, (-fx, -fy), (qx, qy)
+
     # ------------------------------------------------------------------ 入力と 1 ステップ
     def set_front_force(self, force_n: float) -> None:
         self.key.set_front_force(force_n)
@@ -563,8 +752,16 @@ class PianoAction:
         self.key.apply_inputs()
         th, om = self.hammer_state()
         self._hammer_prev = (th, om)
-        p.setJointMotorControl2(self.hammer, LINK, p.TORQUE_CONTROL, force=self._hammer_torque(th, om),
-                                physicsClientId=self.cid)
+        tau_h = self._hammer_torque(th, om)
+        if self.p4a:
+            ka, kw = self.key.joint_state()
+            tau_bc, fk, q = self._backcheck(-ka, -kw, th, om)   # 鍵の関節の角度は前端が下がる向きが正 → 論文の角度は符号を変える
+            if self.check_force > 0:
+                tau_h += tau_bc
+                # 鍵へは接点に外力(ワールド座標: x = −X, z = Y)。applyExternalForce は足し合わされる(指の力と別に効く)
+                p.applyExternalForce(self.key.body, KEY_LINK, [-float(fk[0]), 0.0, float(fk[1])], self._world(q),
+                                     p.WORLD_FRAME, physicsClientId=self.cid)
+        p.setJointMotorControl2(self.hammer, LINK, p.TORQUE_CONTROL, force=tau_h, physicsClientId=self.cid)
         if self.p3:
             (thw, ww, _, _), (thj, wj, _, _) = p.getJointStates(self.whippen, [LINK, JACK_LINK], physicsClientId=self.cid)
             tw, tj = self._jack_torques(thw, ww, thj, wj)
@@ -592,7 +789,31 @@ class PianoAction:
         if s is not None and self.p3:
             s.jack_at_strike = self.on_jack
             s.free_t, s.free_gap = self._last_on if self.on_jack else self.free
+        self.new_check = None
+        if self.p4a:
+            self._update_check(om, -d)
         return s
+
+    def _update_check(self, om: float, gap: float) -> None:
+        """P4a: 最後の打弦のあと(弦から離れたあと)、バックチェックに触れた・捕まったを記録する。
+        check_force は、このステップの力を計算したときの値(stepSimulation の前の姿勢)。"""
+        if not self.log.strikes:
+            return
+        s = self.log.strikes[-1]
+        if s.t_leave is None or s.check_gap is not None:
+            return
+        if self.check_force > 0:
+            if s.check_touch_gap is None:
+                s.check_touch_gap, s.check_touch_t = gap, self.t
+            if abs(om) < CHECK_OMEGA:
+                self._check_still += 1
+                if self._check_still == 1:
+                    self._check_first = (gap, self.t)
+                if self._check_still >= CHECK_STEPS:
+                    s.check_gap, s.check_t = self._check_first
+                    self.new_check = s
+                return
+        self._check_still = 0
 
     def step(self) -> Strike | None:
         self.apply_inputs()
@@ -612,6 +833,9 @@ class PianoAction:
         self.on_jack = True
         self._last_on = (None, None)
         self.free = (None, None)
+        self._check_still = 0
+        self.check_force = self.check_friction = 0.0
+        self._bc_u = 0.0
 
     def settle(self, seconds: float = 0.3) -> None:
         """力 0 で少し進め、バックレールの予圧を直し(鍵が休止の角度で釣り合うように)、落ち着いた姿勢を休止として覚える。"""
@@ -654,6 +878,14 @@ class PianoAction:
         """休止からのジャックの回転 [deg](外れる向き = 論文の時計回り = 正)。"""
         return math.degrees(self.rest_pose[2] - self.jack_state()[0])
 
+    def backcheck_gap(self) -> float:
+        """P4a: ハンマーの尾とバックチェックの面のすき間 [m](負 = 食い込み)。"""
+        return self.ap.kin.backcheck_gap(-self.key.joint_state()[0], self.hammer_state()[0], self.ap.bc_shift)
+
+    def jack_limit_deg(self) -> float:
+        """ジャックの予備の可動範囲(外れる側)の端を、jack_rot_deg と同じ測り方で [deg]。"""
+        return math.degrees(self.rest_pose[2] - (self.ap.setup.rest.thj - 0.35))
+
     def knuckle_in_jack(self) -> np.ndarray:
         """ナックルの中心の、ジャックの座標での位置 [m](どこに載っているかの判定用)。"""
         return self.ap.kin.knuckle_in_jack(self.hammer_state()[0], self.whippen_state()[0], self.jack_state()[0])
@@ -669,10 +901,12 @@ class PianoAction:
             out.append("rest")
         if self.string_force > 1e-4:
             out.append("string")
+        if self.check_force > 1e-4:
+            out.append("backcheck")
         return "+".join(out) or "free"
 
 
-def build_action(cid: int, time_step: float | None = None, stage: str = "p3") -> tuple[PianoAction, ActionParams]:
+def build_action(cid: int, time_step: float | None = None, stage: str = "p4a") -> tuple[PianoAction, ActionParams]:
     """鍵 + アクション + 弦を組み立てる。描画と物理のプロセスで同じものを作る。"""
     ap, _ = load_action(time_step=time_step, stage=stage)
     return PianoAction(ap, cid), ap
@@ -755,3 +989,53 @@ def regulate_letoff_sim(ap: ActionParams, tol: float = 0.02e-3, max_iter: int = 
         y = y + (target - g) / slope
     best = min(hist, key=lambda h: abs(h[1] - target))
     return replace(ap, button_y=best[0], letoff_sim=best[1], letoff_iters=tuple(hist))
+
+
+# ====================================================================== P4a: バックチェックの位置の合わせ(調整 7)
+def press_hold(act: PianoAction, force: float, hold: float, ramp: float) -> list[Strike]:
+    """休止から力 force [N] で押して hold [s] 保持する(離さない)。この間の打弦を返す。"""
+    n0 = len(act.log.strikes)
+    for i in range(int(round(hold / act.dt))):
+        act.set_front_force(force * min(1.0, (i + 1) * act.dt / ramp))
+        act.step()
+    return act.log.strikes[n0:]
+
+
+def regulate_backcheck_sim(ap: ActionParams, tol: float = 0.1e-3, max_iter: int = 8) -> ActionParams:
+    """中くらいの力(key.yaml の input.press_force)で押したときの捕まった位置(ハンマーと弦の距離)が regulation.check_gap に
+    なるよう、バックチェックの面を法線の向きに動かす(論文 2.3 節の調整 7「針金を曲げる」)。
+
+    剛体の幾何の値(鍵が最下点で、尾がちょうど面に触れる)から始め、測った位置との差から割線法で直す。
+    幾何では面を 1 mm ハンマーの側へ動かすと、捕まる位置は 約 5 mm 弦に近くなる(高い位置で捕まる)→ 最初の傾き −5。
+    注: 捕まる位置は、当たったときの付着・滑り(摩擦)の起き方で ±0.5 mm ほど不連続に変わり、shift について滑らかでない。
+    割線法は収束しきらないことがあるので、試した中で目標に一番近いものを使う(許容 0.1 mm。届かなければ要約に出る)。"""
+    target = ap.geo.check_gap
+    pk = ap.pk
+    hist: list[tuple[float, float]] = []
+
+    def measure(shift: float) -> float:
+        cid = p.connect(p.DIRECT)
+        try:
+            act = PianoAction(replace(ap, bc_shift=shift), cid)
+            act.settle()
+            ss = press_hold(act, pk.press_force, hold=0.4, ramp=pk.press_ramp)
+            if not ss or ss[0].check_gap is None:
+                raise RuntimeError(f"バックチェックの合わせ: shift {shift * 1e3:+.3f} mm で捕まらない")
+            return ss[0].check_gap
+        finally:
+            p.disconnect(cid)
+
+    x = ap.bc_shift_geo
+    for _ in range(max_iter):
+        g = measure(x)
+        hist.append((x, g))
+        if abs(g - target) < tol:
+            break
+        if len(hist) == 1:
+            slope = -5.0
+        else:
+            (x0, g0), (x1, g1) = hist[-2], hist[-1]
+            slope = (g1 - g0) / (x1 - x0) if x1 != x0 else -5.0
+        x = x + (target - g) / slope
+    best = min(hist, key=lambda h: abs(h[1] - target))
+    return replace(ap, bc_shift=best[0], check_sim=best[1], check_iters=tuple(hist))

@@ -121,6 +121,12 @@ class ActionGeometry:
     lead_c: np.ndarray
     target_dw: float
     gravity: float
+    # P4a: バックチェック(鍵の線 Pk6)とハンマーの尾(円 Ph3)。表 A.3・A.7
+    backcheck_p: np.ndarray = None     # Pk6(鍵の座標。調整前)
+    backcheck_n: np.ndarray = None     # Pk6 の単位法線(鍵の座標。ハンマーの側 = 手前・上を向く)
+    tail_c: np.ndarray = None          # Ph3(ハンマーの座標)
+    tail_r: float = 0.0
+    check_gap: float = 0.0             # 調整 7: 中くらいの打鍵で捕まる、ハンマーと弦の距離 [m]
 
 
 def load_geometry(key_spec: str | Path = KEY_SPEC, action_spec: str | Path = ACTION_SPEC) -> ActionGeometry:
@@ -156,6 +162,8 @@ def load_geometry(key_spec: str | Path = KEY_SPEC, action_spec: str | Path = ACT
         blow_distance=reg["blow_distance"], letoff=reg["letoff"],
         lead_c=v2(a["lead"]["center"]), target_dw=a["lead"]["target_down_weight"],
         gravity=abs(k["sim"]["gravity"]),
+        backcheck_p=v2(a["backcheck"]["point"]), backcheck_n=v2(a["backcheck"]["normal"]) / np.linalg.norm(a["backcheck"]["normal"]),
+        tail_c=v2(h["tail_center"]), tail_r=h["tail_radius"], check_gap=reg["check_gap"],
     )
 
 
@@ -296,6 +304,28 @@ class Kinematics:
         # ボタンを高くするほど遅く外れる(レットオフが小さくなる)。上限 = 鍵の最下点でもまだ外れない高さの目安
         return brentq(lambda y: self.static_letoff(dy, y, bottom_dip, n=200)[0] - letoff, y0 + 0.004, y0 + 0.010)
 
+    # ---------------------------------------------------------------- P4a: バックチェック
+    def backcheck_line(self, thk: float, shift: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
+        """バックチェックの面(線)の点と単位法線(地面の座標)。shift = 法線の向きに面を動かす量 [m](調整 7 = 針金を曲げる)。"""
+        g = self.g
+        return rot(thk) @ (g.backcheck_p + shift * g.backcheck_n), rot(thk) @ g.backcheck_n
+
+    def backcheck_gap(self, thk: float, thh: float, shift: float = 0.0) -> float:
+        """ハンマーの尾の円(Ph3)とバックチェックの面(Pk6 の線)のすき間 [m]。負 = 食い込み。"""
+        g = self.g
+        pt, n = self.backcheck_line(thk, shift)
+        c = g.hammer_pivot + rot(thh) @ g.tail_c
+        return float((c - pt) @ n) - g.tail_r
+
+    def thh_at_head_gap(self, gap: float) -> float:
+        """ハンマーと弦の距離が gap になるハンマーの角度。"""
+        return brentq(lambda th: self.head_gap(th) - gap, -0.35, 0.6)
+
+    def regulate_backcheck(self, check_gap: float, bottom_dip: float) -> float:
+        """鍵が最下点(沈み bottom_dip)のとき、ハンマーと弦の距離 check_gap でハンマーの尾がちょうど面に触れる shift [m]
+        (剛体。調整 7 の初期値。action.py がシミュレーションで仕上げる)。すき間は shift について 1 次(傾き −1)。"""
+        return self.backcheck_gap(self.thk_at_dip(bottom_dip), self.thh_at_head_gap(check_gap), 0.0)
+
     # ---------------------------------------------------------------- 組み合わせ
     def pose(self, thk: float, dy: float = 0.0) -> Pose:
         thw = self.whippen_angle(thk, dy)
@@ -426,6 +456,9 @@ class ActionSetup:
     button_y: float = 0.0      # 静的なレットオフが letoff になるボタンの下面の高さ Y [m]
     letoff_dip: float = 0.0    # そのときの、外れる(ハンマーが一番近づく)鍵の沈み [m]
     rest_toe_gap: float = 0.0  # 休止時のつま先とボタンのすき間 [m]
+    # P4a(剛体の計算)
+    backcheck_shift: float = 0.0     # 調整 7 の初期値: 鍵の最下点で check_gap の位置に触れる面の移動量 [m]
+    rest_check_gap: float = 0.0      # 休止時(論文の位置のまま)のハンマーの尾とバックチェックのすき間 [m]
 
 
 def s_dip_default() -> float:
@@ -460,6 +493,7 @@ def setup_action(geo: ActionGeometry | None = None, key_dip: float | None = None
         balance=kin.balance(dy, lead), balance_no_lead=kin.balance(dy, 0.0),
         rest_gap=kin.rest_gap(rest.thh), jack_align=jack_right - knuckle_right,
         button_y=button_y, letoff_dip=letoff_dip, rest_toe_gap=button_y - kin.toe_top(rest.thw, rest.thj),
+        backcheck_shift=kin.regulate_backcheck(geo.check_gap, bottom), rest_check_gap=kin.backcheck_gap(t0, rest.thh),
     )
 
 
@@ -477,4 +511,6 @@ if __name__ == "__main__":
     b0, b = s.balance_no_lead, s.balance
     print(f"no lead: DW {b0['dw'] / gf:.1f} UW {b0['uw'] / gf:.1f} (BW {b0['bw'] / gf:.1f}, Fr joints {b0['friction_joint'] / gf:.1f} "
           f"+ contacts {b0['friction_contact'] / gf:.1f}) gf; N capstan {b0['n_capstan']:.3f} N, knuckle {b0['n_knuckle']:.3f} N")
+    print(f"P4a backcheck: rest gap (paper position) {s.rest_check_gap * 1e3:.2f} mm; shift for {geo.check_gap * 1e3:.1f} mm "
+          f"at key bottom {s.backcheck_shift * 1e3:+.3f} mm (along the face normal)")
     print(f"lead {s.lead_mass * 1e3:+.2f} g -> DW {b['dw'] / gf:.1f} UW {b['uw'] / gf:.1f} gf; ratio head/front {b['dhead'] / b['dfront']:.2f}")

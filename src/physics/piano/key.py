@@ -132,6 +132,9 @@ class PianoKeyParams:
     capstan_size: float
     colors: dict
     capstan_rgba: tuple            # キャプスタンの見た目の色
+    # P4a: 鍵に付ける、傾いた見た目の箱(質量 0、衝突なし)。((rgba), (半分の大きさ x, y, z), (中心 x, y, z), (四元数)) の組。
+    #   リンク座標(支点が原点)。KeyAddon(ハプシコードと共通)は傾きを持てないので、ピアノ側に別に持つ。バックチェックが使う
+    extra_visuals: tuple = ()
 
 
 def front_arm(kp: PianoKeyGeom) -> float:
@@ -296,6 +299,8 @@ class PianoKey(HarpsichordKey):
         groups[tuple(self.pk.capstan_rgba)].append(   # キャプスタンのねじ(鍵の上面から頭まで)
             (p.GEOM_BOX, dict(halfExtents=[0.003, 0.003, (cap_z - kp.thickness) / 2]),
              [cap_x, 0.0, (cap_z + kp.thickness) / 2], [0, 0, 0, 1]))
+        for rgba, half, center, orn in self.pk.extra_visuals:
+            groups.setdefault(tuple(rgba), []).append((p.GEOM_BOX, dict(halfExtents=list(half)), list(center), list(orn)))
         extra_vis = []
         for rgba, items in groups.items():
             extra_vis.append(p.createVisualShapeArray(
