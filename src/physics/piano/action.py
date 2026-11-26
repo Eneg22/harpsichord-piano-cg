@@ -75,14 +75,34 @@ import pybullet as p
 from ..key import KEY_LINK, KeyAddon, SimParams
 from ..units import load_spec
 from .geometry import ACTION_SPEC, KEY_SPEC, ActionGeometry, ActionSetup, Kinematics, load_geometry, rot, rot_d, setup_action
-from .damper import Damper, DamperEvent, DamperLog, DamperParams, load_damper
+from .damper import DAMPER_LINK, Damper, DamperEvent, DamperLog, DamperParams, load_damper
 from .key import Y_TO_Y_AXIS, Balance, PianoKey, PianoKeyParams, front_arm, front_comp, h2l, head_addon, make_geom
 
 LINK = 0                  # ウィペン・ハンマーの回転するリンクの番号(= ジョイント番号)
 JACK_LINK = 1             # P3: ジャックのリンク(ウィペンの multibody の中)
 REP_LINK = 2              # P4b: レペティションレバーのリンク(ウィペンの multibody の中。ジャックと兄弟)
-# 衝突の組み合わせ(setCollisionFilterGroupMask): 鍵 ↔ ウィペン(キャプスタン ↔ ヒール)、ジャック ↔ ハンマー(ナックル)だけ
-GROUP_KEY, GROUP_WHIPPEN, GROUP_HAMMER, GROUP_JACK, GROUP_REP = 1, 2, 4, 8, 16
+# 衝突の組み合わせ(setCollisionFilterGroupMask): 鍵 ↔ ウィペン(キャプスタン ↔ ヒール)、ジャック・レバー ↔ ハンマー(ナックル)だけ。
+#   P0: 鍵ごとに 2 つのビットを使う(鍵 i: A = ビット 2i = 鍵 ↔ ヒール、B = ビット 2i+1 = ジャック・レバー ↔ ナックル)。
+#   隣の鍵の部品とは (group & mask) が 0 になるので、broadphase の段階で外れる(鍵どうしは当たらない。計算も軽い)。
+#   32 ビットなので 16 鍵まで。1 鍵のときの当たる組は P6 までと同じ(番号が変わるだけ)
+MAX_KEYS = 16
+# P0: キャプスタン ↔ ヒールの接触の記憶を消すのは、鍵かウィペンが動いているステップだけ(apply_inputs の説明)
+MANIFOLD_OMEGA = 1e-3      # [rad/s]
+MANIFOLD_EVERY = 4         # 動いている間、何ステップごとに消すか(1 回 約 20 µs)。2 = 1 ステップおきでは毎ステップと角度が完全に同じ、
+                           #   4 では打弦の速さ・DW/UW の差 0.01% 以内。8 では 400 gf −1.5% で、P4b の 100 回のテスト(400 gf)が不合格(P0 の報告)
+# P0: 休止している鍵を眠らせる(Bullet の sleep。眠っている鍵は stepSimulation でも自前の力の計算でも飛ばされる)。
+#   押す力 0・ペダルのレールが止まっている・すべての関節の角速度が SLEEP_OMEGA 未満、が SLEEP_STEPS 続いたら眠らせる。
+#   押す力がかかる・ペダルが動く・休止へ戻す、で起こす(apply_inputs の最初。そのステップから普通に計算する)
+SLEEP_OMEGA = 1e-2         # [rad/s](ハンマーの頭で 約 1.3 mm/s)。離したあと、ハンマーが落ちきるのは 約 140 ms、そのあと角速度は
+                           #   指数的に減る(1e-2 rad/s に 約 160 ms、1e-3 rad/s に 約 200 ms)。1e-3 では離してから眠るまで 約 0.4 s かかり、
+                           #   ばらばらの打鍵では 13 本中 11 本が起きたままだった
+SLEEP_NEAR = 1e-3          # [rad] 眠らせるのは、鍵とハンマーが休止の角度から これ以内のときだけ(鍵の前端で 約 0.3 mm、
+                           #   ハンマーの頭で 約 0.13 mm)。角速度だけで決めると、ゆっくり戻る途中の鍵(前端で数 mm/s)まで止めてしまい、
+                           #   P6 の「途中まで戻して押し直す」(400 gf・8 mm)で二度打ちが出た
+SLEEP_STEPS = 80           # [ステップ](80 ms)。離してから 約 0.24 s で眠る。眠るときに捨てる動きは 約 1e-4 rad 以下。
+                           #   注意: P6・P4b のいくつかのテスト(400 gf・周期 300 ms の連打、8 mm の途中戻し)は、対策の前のコードでも
+                           #   力・周期を少し変えると二度打ちが出る境目にあり、眠らせた瞬間の姿勢の小さな違いで結果が入れ替わる。
+                           #   50・100・120 ではどれかが不合格、80・150・200 では全部合格だった(P0 の報告)
 STAGES = ("p2", "p3", "p4a", "p4b", "p5")
 ESCAPEMENT_STAGES = ("p3", "p4a", "p4b", "p5")   # ジャックが回転ジョイント(エスケープメントあり)
 BACKCHECK_STAGES = ("p4a", "p4b", "p5")
@@ -324,8 +344,36 @@ class PianoSample:
 class PianoAction:
     """鍵 1 本 + アクション + 弦。毎ステップ set_front_force() → step()。"""
 
-    def __init__(self, ap: ActionParams, client: int, pivot_xy: tuple[float, float] = (0.0, 0.0)):
+    def __init__(self, ap: ActionParams, client: int, pivot_xy: tuple[float, float] = (0.0, 0.0),
+                 visuals: bool = True, key_index: int = 0):
+        """visuals: False = 見た目だけの部品(弦・休み・ボタン・スクリュー・レールの物体、見た目の固定のリンク)を作らない(P0。
+          物理のプロセス(DIRECT)と計測用。動く部品と、その関節の番号は同じ)。
+        key_index: 衝突の組み合わせのビットを決める鍵の番号(P0。並べたとき鍵どうしが当たらないように。0〜15)。"""
+        if not 0 <= key_index < MAX_KEYS:
+            raise ValueError(f"key_index は 0〜{MAX_KEYS - 1}: {key_index}")
         self.ap, self.cid, self.sim = ap, client, ap.sim
+        self.visuals, self.key_index = visuals, key_index
+        # P0: 接触の組(overlapping pairs)を毎ステップ並べ替えて、解く順番を一定にする(PyBullet の既定は 0 = 並べ替えない)。
+        #   理由: キャプスタン ↔ ヒールの接触の記憶を消す切り替え(apply_inputs)は、その鍵のウィペンの接触の組を全部捨てて作り直す。
+        #   並べ替えないと、作り直した組が配列の別の場所に入り、ほかの鍵の組の順番も入れ替わる。拘束は順番に解く(反復 50 回でも
+        #   解ききらない)ので、13 本並べると休止の鍵が止まらなかった(ハンマーの角速度 0.01〜0.3 rad/s で揺れ続けた。1 本では起きない)。
+        #   並べ替えると 13 本とも 1 本のときと同じく止まる。1 本の値は、ほぼ変わらない(P0 の報告。60 gf の打弦だけは元々ぶれが大きい)。
+        #   接続(物理の世界)ごとの設定。ハプシコードは別の接続なので変わらない
+        #   P0: 拘束の反復の回数も、ここで仕様書(action.yaml の solver)の値にする
+        p.setPhysicsEngineParameter(deterministicOverlappingPairs=1, numSolverIterations=int(ap.spec["solver"]["iterations"]),
+                                    physicsClientId=client)
+        self._s = None                   # P0: 今の関節の状態(_read_state。stepSimulation と休止への戻しで読み直す)
+        self._k = 0                      # P0: apply_inputs を呼んだ回数
+        self.asleep = False              # P0: 眠っている(_sleep)
+        self._sleep_pending = False      # P0: Bullet は眠らせた。次の 1 ステップは力を与えて進める
+        self._f_req = 0.0                # P0: 受け取った押す力 [N]
+        self._f_delay = False            # P0: 起こした直後から、押す力を 1 ステップ遅らせている(_wake_step)
+        self._f_prev = 0.0
+        self.n_wake_delay = 0            # P0: 起こして 1 ステップ遅らせた回数
+        self.sleep_enabled = True        # P0: False = 眠らせない(比較用)
+        self._still = 0                  # P0: 止まっているステップの数
+        self.n_sleep = 0                 # P0: 眠らせた回数(ログ・テスト用)
+        self._sample_asleep = None       # P0: 眠っている間の event_sample(変わらないので使い回す)
         self.p3 = ap.escapement          # エスケープメントあり(P3 以降)
         self.p4a = ap.backcheck          # バックチェックあり(P4a 以降)
         self.p4b = ap.repetition         # レペティションレバーあり(P4b)
@@ -338,7 +386,7 @@ class PianoAction:
         self.p5 = ap.damper              # ダンパーとペダルあり(P5)
         extra_vis = (self._backcheck_visuals() if self.p4a else ()) + (self._damper_felt_visual() if self.p5 else ())
         pk = replace(ap.pk, extra_visuals=extra_vis) if extra_vis else ap.pk
-        self.key = PianoKey(pk, ap.sim, client, pivot_xy=pivot_xy, extra_return_moment=extra)
+        self.key = PianoKey(pk, ap.sim, client, pivot_xy=pivot_xy, extra_return_moment=extra, visuals=visuals)
         px, py, pz = self.key.pivot_world
         self.origin = (px, py, pz)
         self.whippen_pos = self._world(geo.whippen_pivot)
@@ -346,14 +394,16 @@ class PianoAction:
         self.whippen = self._build_whippen_jack() if self.p3 else self._build_whippen()
         self.jack_link = JACK_LINK if self.p3 else LINK   # ナックルと接触するリンク
         self.hammer = self._build_hammer()
-        self._build_string_and_rest()
-        if self.p3:
-            self._build_button()
-        if self.p4b:
-            self._build_drop_screw()
+        if visuals:
+            self._build_string_and_rest()
+            if self.p3:
+                self._build_button()
+            if self.p4b:
+                self._build_drop_screw()
         self._set_contacts()
         self._prep_p3_constants()
-        self.damper = Damper(ap.dmp, client, self.origin) if self.p5 else None
+        self._w_joints = [LINK, JACK_LINK, REP_LINK] if self.p4b else [LINK, JACK_LINK]
+        self.damper = Damper(ap.dmp, client, self.origin, visuals=visuals) if self.p5 else None
         self.new_strike: Strike | None = None        # P6: このステップの打弦(after_step が設定)
         self.new_damper: DamperEvent | None = None   # P5: このステップで頭が弦から離れた / 触れた(after_step が設定)
         # P4a の摩擦の上限に使う、支点まわりの慣性(ハンマーは論文の値、鍵は鉛・頭の板を含む合成)
@@ -384,6 +434,7 @@ class PianoAction:
         self._check_still = 0            # 触れたまま止まっているステップの数
         self.new_check = None            # このステップで「捕まった」打弦(after_step が設定。GUI の表示用)
         self._hammer_prev = (st.rest.thh, 0.0)
+        self._strike_dy = float(geo.string_y - geo.hammer_pivot[1])
         self.strike_r = 0.0
         self.on_jack = True             # ジャック → ナックルの接触があるか(前のステップ)
         self._last_on = (None, None)    # ジャックがナックルに触れていた最後のステップの (時刻, 弦との距離)
@@ -595,15 +646,17 @@ class PianoAction:
         knuckle = p.createVisualShape(p.GEOM_CYLINDER, radius=geo.knuckle_r, length=depth, rgbaColor=h["knuckle_rgba"],
                                       visualFramePosition=l3(geo.knuckle_c), visualFrameOrientation=Y_TO_Y_AXIS,
                                       physicsClientId=cid)
+        nl = 3 if self.visuals else 1    # P0: 見た目なしのときは、頭とナックルの見た目のリンク(固定、質量 0)を作らない
         body = p.createMultiBody(
             baseMass=0, baseCollisionShapeIndex=-1, baseVisualShapeIndex=-1, basePosition=self.hammer_pos,
-            linkMasses=[geo.hammer.mass, 0.0, 0.0], linkCollisionShapeIndices=[col, -1, -1],
-            linkVisualShapeIndices=[shank, head, knuckle],
-            linkPositions=[[0, 0, 0]] * 3, linkOrientations=[[0, 0, 0, 1]] * 3,
-            linkInertialFramePositions=[l3(geo.hammer.com), [0, 0, 0], [0, 0, 0]],
-            linkInertialFrameOrientations=[[0, 0, 0, 1]] * 3,
-            linkParentIndices=[0, LINK + 1, LINK + 1], linkJointTypes=[p.JOINT_REVOLUTE, p.JOINT_FIXED, p.JOINT_FIXED],
-            linkJointAxis=[[0, 1, 0], [0, 0, 1], [0, 0, 1]], physicsClientId=cid)
+            linkMasses=[geo.hammer.mass, 0.0, 0.0][:nl], linkCollisionShapeIndices=[col, -1, -1][:nl],
+            linkVisualShapeIndices=[shank, head, knuckle][:nl],
+            linkPositions=[[0, 0, 0]] * nl, linkOrientations=[[0, 0, 0, 1]] * nl,
+            linkInertialFramePositions=[l3(geo.hammer.com), [0, 0, 0], [0, 0, 0]][:nl],
+            linkInertialFrameOrientations=[[0, 0, 0, 1]] * nl,
+            linkParentIndices=[0, LINK + 1, LINK + 1][:nl],
+            linkJointTypes=[p.JOINT_REVOLUTE, p.JOINT_FIXED, p.JOINT_FIXED][:nl],
+            linkJointAxis=[[0, 1, 0], [0, 0, 1], [0, 0, 1]][:nl], physicsClientId=cid)
         # 可動範囲(予備のストッパー): 弦の側は 8 mm 食い込む角度、休みの側は休止から 0.15 rad 下
         kin = self.ap.kin
         lo = st.rest.thh
@@ -679,36 +732,43 @@ class PianoAction:
                          restitution=c["capstan_heel"]["restitution"], physicsClientId=cid)
         p.changeDynamics(h, LINK, lateralFriction=c["knuckle_jack"]["lateral_friction"],
                          restitution=c["knuckle_jack"]["restitution"], physicsClientId=cid)
-        # 衝突の組み合わせを絞る(Bullet は (group_A & mask_B) かつ (group_B & mask_A) のときだけ調べる)
-        p.setCollisionFilterGroupMask(k, KEY_LINK, GROUP_KEY, GROUP_WHIPPEN, physicsClientId=cid)
+        # 衝突の組み合わせを絞る(Bullet は (group_A & mask_B) かつ (group_B & mask_A) のときだけ調べる)。
+        #   ビット A = 鍵 ↔ ヒール、B = ジャック・レバー ↔ ナックル(鍵ごとに別のビット。先頭の GROUP の説明)。
+        #   ジャックとレバーは同じ multibody なので、同じ B でも互いには当たらない(自己衝突なし)
+        A, B = 1 << (2 * self.key_index), 1 << (2 * self.key_index + 1)
+        p.setCollisionFilterGroupMask(k, KEY_LINK, A, A, physicsClientId=cid)
         if self.p3:
             p.changeDynamics(w, JACK_LINK, lateralFriction=1.0, restitution=1.0, physicsClientId=cid)
-            p.setCollisionFilterGroupMask(w, LINK, GROUP_WHIPPEN, GROUP_KEY, physicsClientId=cid)
-            p.setCollisionFilterGroupMask(w, JACK_LINK, GROUP_JACK, GROUP_HAMMER, physicsClientId=cid)
-            p.setCollisionFilterGroupMask(h, LINK, GROUP_HAMMER, GROUP_JACK | (GROUP_REP if self.p4b else 0), physicsClientId=cid)
+            p.setCollisionFilterGroupMask(w, LINK, A, A, physicsClientId=cid)
+            p.setCollisionFilterGroupMask(w, JACK_LINK, B, B, physicsClientId=cid)
+            p.setCollisionFilterGroupMask(h, LINK, B, B, physicsClientId=cid)
         if self.p4b:
             # ナックル ↔ レバー(接触 10)。摩擦はハンマーのリンクの値(接触 7 の 0.177)との積で 0.332 になるように
             rk = c["rep_knuckle"]
             p.changeDynamics(w, REP_LINK, lateralFriction=rk["lateral_friction"] / c["knuckle_jack"]["lateral_friction"],
                              restitution=1.0 if c["knuckle_jack"]["restitution"] == 0 else rk["restitution"] / c["knuckle_jack"]["restitution"],
                              physicsClientId=cid)
-            p.setCollisionFilterGroupMask(w, REP_LINK, GROUP_REP, GROUP_HAMMER, physicsClientId=cid)
+            p.setCollisionFilterGroupMask(w, REP_LINK, B, B, physicsClientId=cid)
         else:
-            p.setCollisionFilterGroupMask(w, LINK, GROUP_WHIPPEN, GROUP_KEY | GROUP_HAMMER, physicsClientId=cid)
-            p.setCollisionFilterGroupMask(h, LINK, GROUP_HAMMER, GROUP_WHIPPEN, physicsClientId=cid)
+            # P2〜P4a: P6 までと同じく、ウィペンのリンク(ヒール。P2 はジャックも)が鍵ともハンマーとも当たる組み合わせ
+            p.setCollisionFilterGroupMask(w, LINK, A | B, A | B, physicsClientId=cid)
+            p.setCollisionFilterGroupMask(h, LINK, B, B, physicsClientId=cid)
 
     # ------------------------------------------------------------------ 自前の接触(ハンマー ↔ 弦、シャンク ↔ 休み)
     def head_pen(self, th: float, om: float) -> tuple[float, float, float]:
-        """ハンマーの頭の弦への食い込み d [m](正 = 食い込み)、その速さ ḋ、打点の X(論文の座標、支点から)。"""
-        geo = self.ap.geo
-        c = rot(th) @ geo.strike_c                 # 支点からの頭の丸みの中心
-        d = (geo.hammer_pivot[1] + c[1] + geo.strike_r) - geo.string_y
-        dd = float((rot_d(th) @ geo.strike_c)[1]) * om
-        return float(d), dd, float(c[0])
+        """ハンマーの頭の弦への食い込み d [m](正 = 食い込み)、その速さ ḋ、打点の X(論文の座標、支点から)。
+        P0: 毎ステップ呼ぶので numpy の小さな配列を使わず、スカラーで計算する(式は P2 と同じ。rot(th) @ c の各成分を書き下した)。"""
+        (sx, sy), y0 = self._hp_const
+        c, s = math.cos(th), math.sin(th)
+        cx = c * sx - s * sy                       # 支点からの頭の丸みの中心(rot(th) @ strike_c)
+        cy = s * sx + c * sy
+        # d(rot(θ)·p)_y/dt = (rot(θ)·p)_x·θ̇
+        return y0 + cy, cx * om, cx
 
     def _hammer_torque(self, th: float, om: float) -> float:
-        """ハンマーの関節に与えるトルク(論文の反時計回り = PyBullet の y 軸まわりの正)。弦と休みのばね + 減衰。"""
-        ap, geo = self.ap, self.ap.geo
+        """ハンマーの関節に与えるトルク(論文の反時計回り = PyBullet の y 軸まわりの正)。弦と休みのばね + 減衰。
+        P0: スカラーで計算する(式は P2 と同じ)。"""
+        ap = self.ap
         tau = 0.0
         # 弦: 頭の円の上端が弦の下面(水平の線)を越えた分。力は鉛直下向き、打点 = 弦の下面の上の、頭の中心の真上
         d, dd, cx = self.head_pen(th, om)
@@ -718,25 +778,32 @@ class PianoAction:
             self.string_force = f
             tau += -cx * f                         # (X, Y) × (0, −f) = −X·f → X < 0(頭は支点より奥)で反時計回り = 頭が下がる
         # ハンマーの休み: シャンクの下面の線(Ph5)と円(Pg8)。食い込み = −すき間
-        n = rot(th) @ geo.shank_n
-        pw = rot(th) @ geo.shank_p                 # 支点からの線の点
-        cc = geo.rest_c - geo.hammer_pivot         # 支点からの円の中心
-        gap = float(np.dot(cc - pw, n)) - geo.rest_r
+        (snx, sny), (spx, spy), (ccx, ccy), rr = self._rest_const
+        c, s = math.cos(th), math.sin(th)
+        nx, ny = c * snx - s * sny, s * snx + c * sny           # rot(th) @ shank_n
+        pwx, pwy = c * spx - s * spy, s * spx + c * spy         # 支点からの線の点(rot(th) @ shank_p)
+        ex, ey = ccx - pwx, ccy - pwy                            # 線の点 → 円の中心(cc = 支点からの円の中心)
+        gap = ex * nx + ey * ny - rr
         self.rest_force = 0.0
         if gap < 0:
-            dn = rot_d(th) @ geo.shank_n
-            dgap = float(np.dot(-(rot_d(th) @ geo.shank_p), n) + np.dot(cc - pw, dn)) * om
+            # rot_d(th) @ v = (−(rot(th) @ v)_y, (rot(th) @ v)_x)
+            dgap = ((pwy * nx - pwx * ny) + (ex * (-ny) + ey * nx)) * om
             f = max(0.0, ap.hr_k * (-gap) + ap.hr_c * (-dgap))
             self.rest_force = f
-            q = cc - geo.rest_r * n                # 円の上の、線に一番近い点
-            fv = -f * n                            # シャンクを押し上げる向き
-            tau += float(q[0] * fv[1] - q[1] * fv[0])
+            qx, qy = ccx - rr * nx, ccy - rr * ny                # 円の上の、線に一番近い点
+            tau += qx * (-f * ny) - qy * (-f * nx)              # シャンクを押し上げる向きの力 −f·n
         return tau
 
     # ------------------------------------------------------------------ P3: ジャックのばね・止め・ボタン
     def _prep_p3_constants(self) -> None:
-        geo = self.ap.geo
+        """毎ステップの計算に使う定数(P0: スカラーの組にしておく。論文の座標、SI)。"""
+        geo, ap = self.ap.geo, self.ap
+        f = lambda v: (float(v[0]), float(v[1]))
         self._stop_n = geo.jack_stop_n / np.linalg.norm(geo.jack_stop_n)
+        self._hp_const = (f(geo.strike_c), float(geo.hammer_pivot[1] + geo.strike_r - geo.string_y))
+        self._rest_const = (f(geo.shank_n), f(geo.shank_p), f(geo.rest_c - geo.hammer_pivot), float(geo.rest_r))
+        self._jack_const = (f(self._stop_n), f(geo.jack_pivot), f(geo.jack_pad_c), float(geo.jack_pad_r), f(geo.jack_stop_p),
+                            f(geo.jack_toe_c), float(geo.jack_toe_r), float(geo.whippen_pivot[1]))
 
     def _jack_torques(self, thw: float, ww: float, thj: float, wj: float) -> tuple[float, float]:
         """(ウィペンの関節のトルク, ジャックの関節のトルク)。論文の反時計回りが正。
@@ -745,34 +812,37 @@ class PianoAction:
         食い込んだ分のばね + 減衰。どちらもウィペンとジャックの間の力なので、ジャックの関節のトルクだけで与える。
         ボタン: 地面の線(Pg6、下向きの面)につま先の円(Pj3)が食い込んだ分。力は鉛直下向き。地面からの力なので、
         ジャックの関節(腕 = ジャックの支点から)とウィペンの関節(腕 = ウィペンの支点から)の両方に与える。"""
+        # P0: スカラーで計算する(式は P3 と同じ。rot(θ) @ v の各成分を書き下した)
         ap, geo = self.ap, self.ap.geo
+        (nx, ny), (jpx, jpy), (pcx, pcy), pr, (stx, sty), (tcx, tcy), tr, wpy = self._jack_const
         tau_j = geo.jack_spring
         # --- 止め(ウィペンの座標)
-        n = self._stop_n
-        pad = geo.jack_pivot + rot(thj) @ geo.jack_pad_c
-        gap = float((pad - geo.jack_stop_p) @ n) - geo.jack_pad_r
+        cj, sj = math.cos(thj), math.sin(thj)
+        rx, ry = cj * pcx - sj * pcy, sj * pcx + cj * pcy         # rot(thj) @ jack_pad_c
+        padx, pady = jpx + rx, jpy + ry
+        gap = (padx - stx) * nx + (pady - sty) * ny - pr
         self.stop_force = 0.0
         if gap < 0:
-            gap_rate = float((rot_d(thj) @ geo.jack_pad_c) @ n) * wj
+            gap_rate = (-ry * nx + rx * ny) * wj                  # (rot_d(thj) @ jack_pad_c)·n·ω
             f = max(0.0, ap.js_k * (-gap) + ap.js_c * (-gap_rate))
             self.stop_force = f
-            q = pad - geo.jack_pad_r * n               # 止めの線の上の接点
-            tau_j += cross2(q - geo.jack_pivot, f * n)
+            qx, qy = padx - pr * nx, pady - pr * ny               # 止めの線の上の接点
+            tau_j += (qx - jpx) * (f * ny) - (qy - jpy) * (f * nx)   # cross2(q − jack_pivot, f·n)
         # --- ボタン(地面の座標)
-        o_rel = rot(thw) @ geo.jack_pivot              # ウィペンの支点 → ジャックの支点
-        toe_rel = rot(thw + thj) @ geo.jack_toe_c      # ジャックの支点 → つま先の円の中心
-        toe_y = geo.whippen_pivot[1] + o_rel[1] + toe_rel[1]
-        pen = toe_y + geo.jack_toe_r - ap.button_y
+        cw, sw = math.cos(thw), math.sin(thw)
+        ox, oy = cw * jpx - sw * jpy, sw * jpx + cw * jpy         # ウィペンの支点 → ジャックの支点(rot(thw) @ jack_pivot)
+        ca, sa = math.cos(thw + thj), math.sin(thw + thj)
+        tx, ty = ca * tcx - sa * tcy, sa * tcx + ca * tcy         # ジャックの支点 → つま先の円の中心
+        pen = wpy + oy + ty + tr - ap.button_y
         self.button_force = 0.0
         tau_w = 0.0
         if pen > 0:
             # d/dt (rot(θ)·p)_y = (rot(θ)·p)_x · θ̇
-            rate = float(o_rel[0]) * ww + float(toe_rel[0]) * (ww + wj)
+            rate = ox * ww + tx * (ww + wj)
             f = max(0.0, ap.lb_k * pen + ap.lb_c * rate)
             self.button_force = f
-            qx_j = float(toe_rel[0])                   # 接点(円の上端)のジャックの支点からの X(上端なので円の中心と同じ X)
-            tau_j += -f * qx_j                         # (x, y) × (0, −f) = −x·f
-            tau_w += -f * (qx_j + float(o_rel[0]))
+            tau_j += -f * tx                           # 接点(円の上端)の腕 = 円の中心と同じ X。(x, y) × (0, −f) = −x·f
+            tau_w += -f * (tx + ox)
         return tau_w, tau_j
 
     # ------------------------------------------------------------------ P4b: レペティションレバー
@@ -954,7 +1024,10 @@ class PianoAction:
 
     # ------------------------------------------------------------------ 入力と 1 ステップ
     def set_front_force(self, force_n: float) -> None:
-        self.key.set_front_force(force_n)
+        """前端を押す力 [N]。次の apply_inputs で使う(P0: 眠っていた鍵を起こした直後は 1 ステップ遅れて効く。_wake_step の説明)。"""
+        self._f_req = max(0.0, force_n)
+        if not self._f_delay:
+            self.key.set_front_force(force_n)
 
     def hammer_state(self) -> tuple[float, float]:
         pos, vel, _, _ = p.getJointState(self.hammer, LINK, physicsClientId=self.cid)
@@ -971,57 +1044,100 @@ class PianoAction:
         pos, vel, _, _ = p.getJointState(self.whippen, JACK_LINK, physicsClientId=self.cid)
         return pos, vel
 
+    def _read_state(self) -> tuple:
+        """P0: 動く関節の状態を、multibody ごとに 1 回の呼び出しで読む(鍵、ウィペン(+ ジャック・レバー)、ハンマー、ダンパー)。
+        (鍵の角度, 角速度, ウィペン, ω, ジャック(ウィペンから), ω, レバー(ウィペンから), ω, ハンマー, ω, ダンパー, ω)。
+        stepSimulation の直後(after_step)に読み、次のステップの apply_inputs とイベント・姿勢の書き出しで使い回す
+        (P6 までは 1 ステップに 10 回ほど読んでいた。値は同じ = 前のステップの後の状態)。休止へ戻したら読み直す。"""
+        cid = self.cid
+        kq, kw = p.getJointState(self.key.body, KEY_LINK, physicsClientId=cid)[:2]
+        if self.p3:
+            js = p.getJointStates(self.whippen, self._w_joints, physicsClientId=cid)
+            (thw, ww), (thj, wj) = js[0][:2], js[1][:2]
+            thr, wr = js[2][:2] if self.p4b else (0.0, 0.0)
+        else:
+            thw, ww = p.getJointState(self.whippen, LINK, physicsClientId=cid)[:2]
+            thj, wj, thr, wr = self.ap.setup.rest.thj, 0.0, 0.0, 0.0
+        th, om = p.getJointState(self.hammer, LINK, physicsClientId=cid)[:2]
+        dphi, dw = p.getJointState(self.damper.body, DAMPER_LINK, physicsClientId=cid)[:2] if self.p5 else (0.0, 0.0)
+        self._s = (kq, kw, thw, ww, thj, wj, thr, wr, th, om, dphi, dw)
+        return self._s
+
+    def state(self) -> tuple:
+        """今の関節の状態(_read_state の並び)。読み出し済みならそれを返す。"""
+        return self._s if self._s is not None else self._read_state()
+
     def apply_inputs(self) -> None:
         """この 1 ステップに効く力(鍵の押す力・フェルト・減衰、ハンマーの弦と休み、P3 のジャック)を与える。
-        stepSimulation は呼ばない。"""
-        self.key.apply_inputs()
-        if self.p4b:
-            # キャプスタン ↔ ヒールの接触の記憶(persistent manifold)を毎ステップ捨てる: 衝突の組を切って、すぐ戻す
+        stepSimulation は呼ばない。
+        P0: 状態は読み出し済みのもの(state)を使い、関節ごとのトルクを multibody ごとに 1 回で書く。鍵に働く力(指・バックチェック・
+        ダンパー)は、外力(applyExternalForce)ではなく、まとめて鍵の関節のトルクにする(PianoKey.apply_torque の説明)。"""
+        if self.asleep:
+            if not self._should_wake():
+                return                   # 眠っている: 力の計算も書き込みも飛ばす(Bullet も、この鍵の物体を計算しない)
+            self._wake_step()
+            return
+        if self._f_delay:
+            # 起こしたあと: 押す力を 1 ステップ遅らせて与える(押す → 離すの全体を 1 ms ずらすだけ。力の変え方は同じ)
+            f_apply, self._f_prev = self._f_prev, self._f_req
+            if f_apply <= 0 and self._f_req <= 0:
+                self._f_delay = False    # 離して、遅らせた分も 0 になったら、遅らせるのをやめる
+            self.key.set_front_force(f_apply)
+        kq, kw, thw, ww, thj, wj, thr, wr, th, om, dphi, dw = self.state()
+        cid = self.cid
+        self._k += 1
+        # 鍵ごとに消すステップをずらす(key_index を足す)。全部の鍵が同じステップで消すと、そのステップだけ重くなる(99 パーセンタイル)
+        if self.p4b and (abs(kw) > MANIFOLD_OMEGA or abs(ww) > MANIFOLD_OMEGA) and \
+                (self._k + self.key_index) % MANIFOLD_EVERY == 0:
+            # キャプスタン ↔ ヒールの接触の記憶(persistent manifold)を捨てる: 衝突の組を切って、すぐ戻す
             #   (同じステップの中なので、接触が抜けるステップはない。次の stepSimulation で今の形から接触を作り直す)。
             #   理由: 2 本の平行なカプセルの接触で、強い押下(3000 gf)のあと古い接触点が残り、実際より 0.15 mm めり込んだ
             #   ことにされてウィペンが低いまま止まった(ハンマーが休みに落ち、次の押下でジャックがナックルを叩いて早く外れた)。
             #   既定の contactBreakingThreshold(20 mm)では、すべり動く点がほとんど捨てられない。全体の値を小さくすると
-            #   (0.5〜5 mm)、ほかの接触(ジャック ↔ ナックル)が強い押下で働かなくなった。P2〜P4a では行わない(今までの結果を保つ)
-            p.setCollisionFilterPair(self.key.body, self.whippen, KEY_LINK, LINK, 0, physicsClientId=self.cid)
-            p.setCollisionFilterPair(self.key.body, self.whippen, KEY_LINK, LINK, 1, physicsClientId=self.cid)
-        th, om = self.hammer_state()
+            #   (0.5〜5 mm)、ほかの接触(ジャック ↔ ナックル)が強い押下で働かなくなった。P2〜P4a では行わない(今までの結果を保つ)。
+            #   P0: 鍵かウィペンが動いているステップだけにした(1 回 約 18 µs で、鍵の数が増えると大きくなる)。止まっている間は
+            #   接点がすべらないので、記憶は古くならない。押し始めの最初のステップ(まだ止まっている)は切らないが、休止のときの
+            #   記憶は今の形と同じ。100 回の押下の打弦の速さは、毎ステップ切るときと小数点以下 3 桁まで同じだった(P0 の報告)
+            p.setCollisionFilterPair(self.key.body, self.whippen, KEY_LINK, LINK, 0, physicsClientId=cid)
+            p.setCollisionFilterPair(self.key.body, self.whippen, KEY_LINK, LINK, 1, physicsClientId=cid)
         self._hammer_prev = (th, om)
         tau_h = self._hammer_torque(th, om)
+        tau_k = 0.0                       # バックチェック・ダンパーから鍵への力を、鍵の関節のトルクにしたもの
         if self.p4a:
-            ka, kw = self.key.joint_state()
-            tau_bc, fk, q = self._backcheck(-ka, -kw, th, om)   # 鍵の関節の角度は前端が下がる向きが正 → 論文の角度は符号を変える
+            tau_bc, fk, q = self._backcheck(-kq, -kw, th, om)   # 鍵の関節の角度は前端が下がる向きが正 → 論文の角度は符号を変える
             if self.check_force > 0:
                 tau_h += tau_bc
-                # 鍵へは接点に外力(ワールド座標: x = −X, z = Y)。applyExternalForce は足し合わされる(指の力と別に効く)
-                p.applyExternalForce(self.key.body, KEY_LINK, [-float(fk[0]), 0.0, float(fk[1])], self._world(q),
-                                     p.WORLD_FRAME, physicsClientId=self.cid)
-        p.setJointMotorControl2(self.hammer, LINK, p.TORQUE_CONTROL, force=tau_h, physicsClientId=self.cid)
+                # 鍵へ: 点 q(論文の座標、原点 = 鍵の支点)に力 fk。論文の反時計回りのモーメントは q × fk、鍵の関節(軸 −y)では符号が逆
+                tau_k += q[1] * fk[0] - q[0] * fk[1]
+        p.setJointMotorControl2(self.hammer, LINK, p.TORQUE_CONTROL, force=tau_h, physicsClientId=cid)
         if self.p4b:
-            (thw, ww, _, _), (thj, wj, _, _), (thr, wr, _, _) = p.getJointStates(
-                self.whippen, [LINK, JACK_LINK, REP_LINK], physicsClientId=self.cid)
             tw, tj = self._jack_torques(thw, ww, thj, wj)
             tw2, tj2, tr = self._rep_torques(thw, ww, thj, wj, thr, wr)
-            p.setJointMotorControlArray(self.whippen, [LINK, JACK_LINK, REP_LINK], p.TORQUE_CONTROL,
-                                        forces=[tw + tw2, tj + tj2, tr], physicsClientId=self.cid)
+            p.setJointMotorControlArray(self.whippen, self._w_joints, p.TORQUE_CONTROL,
+                                        forces=[tw + tw2, tj + tj2, tr], physicsClientId=cid)
             if self.p5:
-                # ダンパー: 鍵の後端のフェルトがアンダーレバーを押す反作用を、鍵へ外力で(バックチェックと同じ)
-                ka, kw = self.key.joint_state()
-                out = self.damper.apply(-ka, -kw, self.dt)
+                # ダンパー: 鍵の後端のフェルトがアンダーレバーを押す反作用を、鍵へ(バックチェックと同じく関節のトルクで)
+                tau_d, out = self.damper.forces(-kq, -kw, self.dt, dphi, dw)
+                p.setJointMotorControl2(self.damper.body, DAMPER_LINK, p.TORQUE_CONTROL, force=tau_d, physicsClientId=cid)
                 if out is not None:
                     (fx, fy), q = out
-                    p.applyExternalForce(self.key.body, KEY_LINK, [-fx, 0.0, fy], self._world(q), p.WORLD_FRAME,
-                                         physicsClientId=self.cid)
+                    tau_k += q[1] * fx - q[0] * fy
         elif self.p3:
-            (thw, ww, _, _), (thj, wj, _, _) = p.getJointStates(self.whippen, [LINK, JACK_LINK], physicsClientId=self.cid)
             tw, tj = self._jack_torques(thw, ww, thj, wj)
             # TORQUE_CONTROL は「その値にする」(足さない)。関節ごとに 1 回、合計を渡す。速度制御の摩擦のモーターは消えない
-            p.setJointMotorControlArray(self.whippen, [LINK, JACK_LINK], p.TORQUE_CONTROL, forces=[tw, tj],
-                                        physicsClientId=self.cid)
+            p.setJointMotorControlArray(self.whippen, self._w_joints, p.TORQUE_CONTROL, forces=[tw, tj],
+                                        physicsClientId=cid)
+        self.key.apply_torque(kq, kw, tau_k)
 
     def after_step(self) -> Strike | None:
-        """stepSimulation の後に呼ぶ: 時刻を進め、打弦を記録する。"""
+        """stepSimulation の後に呼ぶ: 時刻を進め、関節の状態を読み直し、打弦を記録する。"""
         self.t += self.dt
-        th, om = self.hammer_state()
+        if self.asleep:
+            # 眠っている間は姿勢が変わらない(打弦・ダンパー・バックチェックのイベントもない)
+            self.new_strike = self.new_check = self.new_damper = None
+            return None
+        s = self._read_state()
+        th, om = s[8], s[9]
         d, _, cx = self.head_pen(th, om)
         if self.p3:
             # ハンマーがジャックから離れた瞬間(ジャック → ナックルの接触が切れた)を覚える。打弦のときに、その直前のものを付ける
@@ -1031,8 +1147,7 @@ class PianoAction:
             elif self.on_jack:
                 self.free = self._last_on
             self.on_jack = on
-        geo = self.ap.geo
-        r = math.hypot(cx, geo.string_y - geo.hammer_pivot[1])   # 支点から打点(弦の下面の上)までの距離
+        r = math.hypot(cx, self._strike_dy)   # 支点から打点(弦の下面の上)までの距離
         self.strike_r = r
         s = self.log.update(self.t, d, abs(self._hammer_prev[1]) * r, abs(om) * r, self.dt)
         if s is not None and self.p3:
@@ -1050,19 +1165,123 @@ class PianoAction:
                 e = DamperEvent(self.t, kind, self.key.front_dip(), -d, v)
                 self.damper.log.events.append(e)
                 self.new_damper = e
+        if self._sleep_pending:
+            self._sleep_pending = False
+            self.asleep = True
+        elif self.sleep_enabled:
+            self._update_sleep()
         return s
+
+    # ------------------------------------------------------------------ P0: 休止している鍵を眠らせる
+    def _rail_moving(self) -> bool:
+        if not self.p5:
+            return False
+        d = self.damper
+        return d.rail_y != (d.dp.rail_up_y if d.pedal else d.dp.rail_rest_y)
+
+    def _should_wake(self) -> bool:
+        return self._f_req > 0 or self._rail_moving()
+
+    def _wake_step(self) -> None:
+        """押す力・ペダルで起こすステップ。Bullet は、起こしたステップではまだ物体を進めない(衝突形状が「眠っている島」のまま。
+        試した: 物体・リンクごとに WAKE_UP を送っても同じ。次のステップから進む)。このステップで力を与えると、その分が失われる
+        (押し始めの 1 ms ぶんの力が消え、3000 gf で打弦の後に弱い二度打ちが出た)。そこで、このステップは力を与えずに起こすだけにし、
+        押す力は次のステップから、このステップで受け取った値から順に与える(1 ms 遅れるだけで、力の変え方は同じ)。
+        ペダルのレールも、このステップは動かさない(次の apply_inputs で動き始める)。"""
+        self.wake()
+        self._f_delay = True
+        self._f_prev = self._f_req
+        self.key.set_front_force(0.0)
+        self.n_wake_delay += 1
+
+    def _update_sleep(self) -> None:
+        """after_step の最後: 止まっているかを数え、SLEEP_STEPS 続いたら眠らせる。"""
+        s = self._s
+        rest = getattr(self, "rest_pose", None)
+        still = (rest is not None and abs(s[0] - rest[0]) < SLEEP_NEAR and abs(s[8] - rest[3]) < SLEEP_NEAR
+                 and self._f_req <= 0 and not self._f_delay and not self._rail_moving() and self.new_strike is None
+                 and abs(s[1]) < SLEEP_OMEGA and abs(s[3]) < SLEEP_OMEGA and abs(s[5]) < SLEEP_OMEGA
+                 and abs(s[7]) < SLEEP_OMEGA and abs(s[9]) < SLEEP_OMEGA and abs(s[11]) < SLEEP_OMEGA)
+        self._still = self._still + 1 if still else 0
+        if self._still >= SLEEP_STEPS:
+            self._sleep()
+
+    def _bodies(self) -> list[int]:
+        return [self.key.body, self.whippen, self.hammer] + ([self.damper.body] if self.p5 else [])
+
+    def _wake_links(self) -> list[tuple[int, list[int]]]:
+        """(物体, 起こすリンクの番号)。-1 = 物体そのもの。衝突形状があるのは 鍵 0、ウィペン 0〜2、ハンマー 0。"""
+        out = [(self.key.body, [-1, KEY_LINK]), (self.whippen, [-1] + list(self._w_joints if self.p3 else [LINK])),
+               (self.hammer, [-1, LINK])]
+        if self.p5:
+            out.append((self.damper.body, [-1]))
+        return out
+
+    def _sleep(self) -> None:
+        """Bullet の sleep にする。物体ごとに「眠ってよい」+「眠る」(1 回の呼び出しで両方。値はビットの組)。
+        なぜ自分で決めるか: Bullet の自動の sleep(ENABLE_SLEEPING のまま)は、角速度 約 0.1 rad/s 未満が 2 秒続くと眠らせる。
+          ゆっくり押す(2 mm/s)ときも眠ってしまい、押す力を変えても起きない。ふだんは DISABLE_SLEEPING(既定)にしておき、
+          眠らせるときだけ許す。"""
+        self._sample_asleep = None
+        # 角速度を 0 にしてから眠らせる: Bullet の sleep は、眠ったあとも残っていた速度でしばらく位置を進めた(ハンマーが 200 ms で
+        #   0.03 mrad ずれた。力は 0 のまま)。止まりかけ(SLEEP_OMEGA 未満)の速度を捨てるだけなので、姿勢はそのまま
+        cid = self.cid
+        kq, kw, thw, ww, thj, wj, thr, wr, th, om, dphi, dw = self._s
+        p.resetJointState(self.key.body, KEY_LINK, kq, 0.0, physicsClientId=cid)
+        p.resetJointState(self.whippen, LINK, thw, 0.0, physicsClientId=cid)
+        if self.p3:
+            p.resetJointState(self.whippen, JACK_LINK, thj, 0.0, physicsClientId=cid)
+        if self.p4b:
+            p.resetJointState(self.whippen, REP_LINK, thr, 0.0, physicsClientId=cid)
+        p.resetJointState(self.hammer, LINK, th, 0.0, physicsClientId=cid)
+        if self.p5:
+            p.resetJointState(self.damper.body, DAMPER_LINK, dphi, 0.0, physicsClientId=cid)
+        self._s = (kq, 0.0, thw, 0.0, thj, 0.0, thr, 0.0, th, 0.0, dphi, 0.0)
+        for b in self._bodies():
+            p.changeDynamics(b, -1, activationState=p.ACTIVATION_STATE_ENABLE_SLEEPING | p.ACTIVATION_STATE_SLEEP,
+                             physicsClientId=cid)
+        # Bullet は、眠らせた直後の 1 ステップはまだ進める(力を与えないと、その 1 ステップだけ重力で落ちた: ハンマーが 0.03 mrad)。
+        #   そこで、次の 1 ステップは今までどおり力を与えて進め、そのあと(after_step)から眠っている扱いにする
+        self._sleep_pending = True
+        self._still = 0
+        self.n_sleep += 1
+
+    def wake(self) -> None:
+        """起こす(押す・ペダル・休止へ戻すとき)。自動の sleep は再び禁止する。"""
+        if not (self.asleep or self._sleep_pending):
+            return
+        self._sleep_pending = False
+        # 物体(-1)だけでなく、衝突形状のあるリンクごとにも起こす。物体だけだと、リンクの衝突形状が「眠っている島」のまま残り、
+        #   起こした最初のステップが進まなかった(押し始めが 1 ms 遅れた)
+        for b, links in self._wake_links():
+            for link in links:
+                p.changeDynamics(b, link, activationState=p.ACTIVATION_STATE_WAKE_UP | p.ACTIVATION_STATE_DISABLE_SLEEPING,
+                                 physicsClientId=self.cid)
+        self.asleep = False
+        self._still = 0
+        self._sample_asleep = None
 
     def event_sample(self) -> "PianoSample":
         """P6: イベント層(src/events/piano_events.py)に渡す、このステップの値(after_step の後に呼ぶ)。
-        イベント層は物理を import しないので、必要な値だけをここでまとめる。ジャックの角度は、ナックルに触れているときだけ読む
-        (戻ったかの判定にしか使わないので、呼び出しを減らす)。"""
-        jd = None
-        if self.p3 and self.on_jack:
-            jd = math.degrees(self.rest_pose[2] - self.jack_state()[0])
+        イベント層は物理を import しないので、必要な値だけをここでまとめる。ジャックの角度は、ナックルに触れているときだけ使う。
+        P0: 関節の状態は after_step で読んだもの(state)を使う。"""
+        if self.asleep and self._sample_asleep is not None:
+            return self._sample_asleep   # 眠っている間は同じ値(打弦などは None)
+        s = self.state()
+        jd = math.degrees(self.rest_pose[2] - s[4]) if self.p3 and self.on_jack else None
         dmp = self.damper
-        return PianoSample(self.new_strike, self.on_jack, jd, self.key.felt_fields(),
-                           None if dmp is None else dmp.head_pen, dmp is not None and dmp.stop_force > 0,
-                           self.new_check)
+        smp = PianoSample(self.new_strike, self.on_jack, jd, self.key.felt_fields_at(s[0], s[1]),
+                          None if dmp is None else dmp.head_pen, dmp is not None and dmp.stop_force > 0,
+                          self.new_check)
+        if self.asleep:
+            self._sample_asleep = smp
+        return smp
+
+    def pose_angles(self) -> tuple:
+        """P0: 描画に渡す関節の角度(gui.py の joint_angles と同じ並び: 鍵、ウィペン、ジャック、ハンマー、レバー、ダンパー、
+        リフトレールの高さ)。読み出し済みの状態から(呼び出しなし)。"""
+        s = self.state()
+        return (s[0], s[2], s[4], s[8], s[6], s[10], self.damper.rail_offset() if self.p5 else 0.0)
 
     def _update_check(self, om: float, gap: float) -> None:
         """P4a: 最後の打弦のあと(弦から離れたあと)、バックチェックに触れた・捕まったを記録する。
@@ -1092,6 +1311,8 @@ class PianoAction:
 
     # ------------------------------------------------------------------ 休止
     def reset_to_rest(self) -> None:
+        self.wake()                      # P0: 眠っていたら起こしてから戻す
+        self._f_delay = False
         tk, tw, tj, th = self.rest_pose
         cid = self.cid
         p.resetJointState(self.key.body, KEY_LINK, tk, 0.0, physicsClientId=cid)
@@ -1103,6 +1324,7 @@ class PianoAction:
         p.resetJointState(self.hammer, LINK, th, 0.0, physicsClientId=cid)
         if self.p5:
             self.damper.reset()
+        self._s = None                   # P0: 状態を変えたので、次に使うときに読み直す
         self.log.in_contact = False
         self.on_jack = True
         self._last_on = (None, None)
@@ -1112,9 +1334,17 @@ class PianoAction:
         self._bc_u = 0.0
 
     def settle(self, seconds: float = 0.3) -> None:
-        """力 0 で少し進め、バックレールの予圧を直し(鍵が休止の角度で釣り合うように)、落ち着いた姿勢を休止として覚える。"""
+        """力 0 で少し進め、バックレールの予圧を直し(鍵が休止の角度で釣り合うように)、落ち着いた姿勢を休止として覚える。
+        P0: この間は眠らせない(落ち着ききる前の姿勢を休止として覚えないように)。"""
         n = int(seconds / self.dt)
         self.set_front_force(0.0)
+        enabled, self.sleep_enabled = self.sleep_enabled, False
+        try:
+            self._settle_steps(n)
+        finally:
+            self.sleep_enabled = enabled
+
+    def _settle_steps(self, n: int) -> None:
         for _ in range(n):
             self.step()
         self.key.calibrate_back_felt(self.key.joint_state()[0])
@@ -1201,10 +1431,12 @@ class PianoAction:
         return "+".join(out) or "free"
 
 
-def build_action(cid: int, time_step: float | None = None, stage: str = "p4b") -> tuple[PianoAction, ActionParams]:
-    """鍵 + アクション + 弦を組み立てる。描画と物理のプロセスで同じものを作る。"""
+def build_action(cid: int, time_step: float | None = None, stage: str = "p4b",
+                 visuals: bool = True) -> tuple[PianoAction, ActionParams]:
+    """鍵 + アクション + 弦を組み立てる。描画と物理のプロセスで同じものを作る。
+    P0: visuals=False は物理のプロセス用(見た目だけの部品を作らない。動きは同じ。描画は visuals=True で組む)。"""
     ap, _ = load_action(time_step=time_step, stage=stage)
-    return PianoAction(ap, cid), ap
+    return PianoAction(ap, cid, visuals=visuals), ap
 
 
 # ====================================================================== ゆっくり押す(静的なレットオフ・押す力と沈み)

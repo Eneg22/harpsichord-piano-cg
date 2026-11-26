@@ -13,7 +13,7 @@
   --blocksize / --latency   音声の設定(ハプシコードと同じ。既定 128 フレーム・"low")
   --synth           ピアノでは使わない(音は spec/audio/piano_temp.yaml の仮の音だけ)
 操作: A = 押す(押している間だけ)、スペース = サステインペダル(押している間だけ踏む。P5)、
-  ↑↓ = 押す力を 1 段ずつ(30〜1000 gf。P6 で上限を 500 → 1000 に。既定は 120 gf のまま)、R = 休止位置へ(ペダルの状態はそのまま。
+  ↑↓ = 押す力を 1 段ずつ(60〜1000 gf、既定 200 gf。P0 で人間が P6 の試聴から決めた)、R = 休止位置へ(ペダルの状態はそのまま。
   音は damper_touch で止まる)。
   P5: 鍵を押すと、沈みの半分あたりで鍵の後端がダンパーのアンダーレバー(赤)を押し上げ、頭が弦から離れる。
   ペダルを踏むと、リフトレール(明るい灰)がアンダーレバーを持ち上げ、鍵を離してもダンパーは上がったまま。
@@ -52,7 +52,7 @@ import pybullet as p
 
 from src.events.piano_events import PianoEventLayer
 from src.events.types import EventKind
-from src.input.commands import GF, Action, KeyboardInput, KeyCommand, PedalCommand, PedalInput
+from src.input.commands import Action, KeyboardInput, KeyCommand, PedalCommand, PedalInput
 
 from ..key import KEY_LINK, PROJECT_ROOT
 from ..key_gui import RESET_KEY, wait_until
@@ -64,8 +64,11 @@ STAGE = "p5"      # 物理の組み立て(P6 は物理を変えない)
 OUT = PROJECT_ROOT / "tests" / "output" / "p6"
 PC_KEYS = ("a",)   # C4 だけ(CLAUDE.md の割り当て)
 # ↑↓ で選ぶ押す力 [gf]。DW(50 gf)の前後は細かく、強い側は粗く(ハプシコードの 10〜200 gf は変えない)。
-# P6: 上限を 1000 gf に広げた(500 → 600, 800, 1000)。既定は key.yaml の input.press_force(120 gf)のまま
-FORCE_LEVELS_GF = (30, 40, 50, 60, 70, 80, 100, 120, 150, 200, 250, 300, 400, 500, 600, 800, 1000)
+# P0: 範囲 60〜1000 gf、既定 200 gf(人間が P6 で試聴して決めた。CLAUDE.md)。
+#   key.yaml の input.press_force(120 gf)は変えない(レットオフ・バックチェックの合わせとテストがその値を使うため)。
+#   GUI の既定だけをここで持つ
+FORCE_LEVELS_GF = (60, 70, 80, 100, 120, 150, 200, 250, 300, 400, 500, 600, 800, 1000)
+DEFAULT_FORCE_GF = 200.0
 N_POSE = 7         # 共有する関節の角度: 鍵、ウィペン、ジャック(ウィペンから)、ハンマー、レペティションレバー(ウィペンから。P4b)、
                    #   ダンパー(P5)、リフトレールの高さ(P5。休止から [m])
 PUBLISH_EVERY_S = 0.002
@@ -333,7 +336,7 @@ def auto_down(t: float) -> bool:
 
 
 def banner(force_gf: float, mode: str) -> str:
-    return (f"piano P6: A = C4 (hold to press) | SPACE = sustain pedal (hold) | ↑↓ force {FORCE_LEVELS_GF[0]}..{FORCE_LEVELS_GF[-1]} gf "
+    return (f"piano P6 (P0 physics): A = C4 (hold to press) | SPACE = sustain pedal (hold) | ↑↓ force {FORCE_LEVELS_GF[0]}..{FORCE_LEVELS_GF[-1]} gf "
             f"(now {force_gf:.0f}) | R reset  [{mode}; temporary piano sound (P6); strikes are printed below]\n"
             f"  note (P4b): while the key is held, the hammer is caught by the backcheck (magenta), or on soft blows held by "
             f"the repetition lever (blue) about 3 mm below the string. After release the lever lifts the hammer, the jack "
@@ -349,16 +352,17 @@ def physics_main(cfg: dict, pose_shared, in_conn, st_conn) -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)   # 止めるのは描画からの合図だけ(keyboard_split と同じ理由)。音声の子にも引き継がれる
     audio = start_audio(cfg)
     cid = p.connect(p.DIRECT)
-    act, ap = build_action(cid, time_step=cfg["dt"], stage=STAGE)
+    # P0: 物理のプロセスでは見た目だけの部品を作らない(動きは同じ。描画のプロセスが見た目付きで組む)
+    act, ap = build_action(cid, time_step=cfg["dt"], stage=STAGE, visuals=False)
     act.settle()
-    s = PianoSession(act, ap.pk.press_force / GF, audio)
+    s = PianoSession(act, DEFAULT_FORCE_GF, audio)
     dt = act.dt
     count = 0
 
     def publish(t_sim: float) -> None:
         nonlocal count
         count += 1
-        ang = joint_angles(act)
+        ang = act.pose_angles()        # P0: 読み出し済みの状態から(PyBullet の呼び出しなし。joint_angles と同じ並び)
         with pose_shared.get_lock():   # 最新の値だけ(pose_share.py と同じ並び: 回数, t_sim, t_wall, 角度 × N_POSE)
             pose_shared[0], pose_shared[1], pose_shared[2] = float(count), t_sim, time.perf_counter()
             pose_shared[HEADER:HEADER + N_POSE] = ang
@@ -564,7 +568,7 @@ def run_single(args) -> None:
     p.configureDebugVisualizer(p.COV_ENABLE_RENDERING, 0)
     act.settle()
     p.configureDebugVisualizer(p.COV_ENABLE_RENDERING, 1)
-    s = PianoSession(act, ap.pk.press_force / GF, audio)
+    s = PianoSession(act, DEFAULT_FORCE_GF, audio)
     src = PcKeyboardSource(PC_KEYS, raw_log=args.log_keys)
     pedal_src = PcPedalSource(raw_log=args.log_keys)
     dt = act.dt

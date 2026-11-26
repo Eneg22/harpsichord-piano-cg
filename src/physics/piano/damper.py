@@ -165,11 +165,15 @@ class DamperLog:
 class Damper:
     """ダンパー 1 本 + リフトレール。PianoAction が毎ステップ apply() → (stepSimulation) → after_step() を呼ぶ。"""
 
-    def __init__(self, dp: DamperParams, client: int, origin: tuple[float, float, float]):
+    def __init__(self, dp: DamperParams, client: int, origin: tuple[float, float, float], visuals: bool = True):
+        """visuals: False = 見た目だけの部品(ワイヤーのリンク、リフトレール、ストップレール)を作らない(P0。物理のプロセス用。
+        レールの高さ rail_y は今までどおり計算する。描画のプロセスは rail_offset を受け取ってレールを動かす)。"""
         self.dp, self.cid, self.origin = dp, client, origin
+        self.visuals = visuals
         self.body = self._build_damper()
-        self.rail = self._build_rail()
-        self._build_stop_rail()
+        self.rail = self._build_rail() if visuals else None
+        if visuals:
+            self._build_stop_rail()
         self.pedal = False
         self.rail_y = dp.rail_rest_y
         self.rail_v = 0.0                 # このステップのレールの速さ(上向きが正)
@@ -216,16 +220,17 @@ class Damper:
                                   [-(hx - o[0]), (wy + hdp / 2) / 2, top - o[1]]], physicsClientId=cid)
         pin = p.createVisualShape(p.GEOM_CYLINDER, radius=0.002, length=0.012, rgbaColor=[0.3, 0.3, 0.3, 1],
                                   visualFrameOrientation=Y_TO_Y_AXIS, physicsClientId=cid)
+        nl = 2 if self.visuals else 1    # P0: 見た目なしのときは、ワイヤーのリンク(固定、質量 0)を作らない
         body = p.createMultiBody(
             baseMass=0, baseCollisionShapeIndex=-1, baseVisualShapeIndex=pin, basePosition=self._world(o),
-            linkMasses=[dp.mass, 0.0], linkCollisionShapeIndices=[-1, -1], linkVisualShapeIndices=[red, wire],
-            linkPositions=[[0, 0, 0]] * 2, linkOrientations=[[0, 0, 0, 1]] * 2,
+            linkMasses=[dp.mass, 0.0][:nl], linkCollisionShapeIndices=[-1, -1][:nl], linkVisualShapeIndices=[red, wire][:nl],
+            linkPositions=[[0, 0, 0]] * nl, linkOrientations=[[0, 0, 0, 1]] * nl,
             # 重心: 水平の腕 com_dx、高さは支点と同じ(説明は先頭)
-            linkInertialFramePositions=[[-dp.com_dx, 0, 0], [0, 0, 0]], linkInertialFrameOrientations=[[0, 0, 0, 1]] * 2,
-            linkParentIndices=[0, DAMPER_LINK + 1], linkJointTypes=[p.JOINT_REVOLUTE, p.JOINT_FIXED],
-            linkJointAxis=[[0, 1, 0], [0, 0, 1]], physicsClientId=cid)
+            linkInertialFramePositions=[[-dp.com_dx, 0, 0], [0, 0, 0]][:nl], linkInertialFrameOrientations=[[0, 0, 0, 1]] * nl,
+            linkParentIndices=[0, DAMPER_LINK + 1][:nl], linkJointTypes=[p.JOINT_REVOLUTE, p.JOINT_FIXED][:nl],
+            linkJointAxis=[[0, 1, 0], [0, 0, 1]][:nl], physicsClientId=cid)
         i_cm = dp.inertia_pivot - dp.mass * dp.com_dx ** 2
-        for link in (0, 1):
+        for link in range(nl):
             p.changeDynamics(body, link, linearDamping=0, angularDamping=0, physicsClientId=cid)
         # 可動範囲(予備): 弦の側は −0.05 rad(頭が 約 6 mm 食い込む)、上は 0.3 rad
         p.changeDynamics(body, DAMPER_LINK, localInertiaDiagonal=[i_cm, i_cm, i_cm], jointLowerLimit=-0.05,
@@ -286,6 +291,8 @@ class Damper:
             self.show_rail()
 
     def show_rail(self) -> None:
+        if self.rail is None:
+            return
         p.resetJointState(self.rail, RAIL_LINK, self.rail_y - self.dp.rail_rest_y, 0.0, physicsClientId=self.cid)
 
     # ------------------------------------------------------------------ 1 ステップ
@@ -295,12 +302,18 @@ class Damper:
 
     def apply(self, thk: float, wk: float, dt: float) -> tuple[tuple[float, float], tuple[float, float]] | None:
         """このステップの力を与える。thk, wk = 鍵の論文の角度・角速度(前端が上がる向きが正)。
-        戻り値: 鍵に加える力(論文の座標)[N] と、その点(地面の座標)。触れていなければ None。
+        戻り値: 鍵に加える力(論文の座標)[N] と、その点(地面の座標)。触れていなければ None。"""
+        tau, out = self.forces(thk, wk, dt, *self.state())
+        p.setJointMotorControl2(self.body, DAMPER_LINK, p.TORQUE_CONTROL, force=tau, physicsClientId=self.cid)
+        return out
+
+    def forces(self, thk: float, wk: float, dt: float, phi: float, w: float):
+        """apply の計算だけ(P0: 状態は呼ぶ側が読み出し済みのものを渡し、トルクの書き込みも呼ぶ側が行う)。
+        戻り値: (ダンパーの関節のトルク, apply と同じ鍵への力と点 or None)。
         毎ステップなのでスカラーで計算する(pybullet_notes: numpy の小さな配列は遅い)。"""
         self.dt = dt
         dp = self.dp
         self._move_rail()
-        phi, w = self.state()
         (ox, oy), (fcx, fcy), fr, (lpx, lpy), corners, (rpx, rpy), s_top, (spx, spy), stop_y = self._c
         c, s = math.cos(phi), math.sin(phi)
         tau = 0.0
@@ -354,8 +367,7 @@ class Damper:
                 qx, qy = cx - fr * nx, cy - fr * ny                   # 接点(フェルトの円の上の、線に一番近い点)
                 tau += (qx - ox) * (-f * ny) - (qy - oy) * (-f * nx)  # レバーに −f·n(上向き)
                 out = ((f * nx, f * ny), (qx, qy))                    # 鍵に +f·n(下向き)
-        p.setJointMotorControl2(self.body, DAMPER_LINK, p.TORQUE_CONTROL, force=tau, physicsClientId=self.cid)
-        return out
+        return tau, out
 
     def after_step(self, t: float) -> str | None:
         """頭が弦から離れた / 触れたを判定する(食い込みが正 = 触れている。しきい値なし = 生の判定。P6 でしきい値を決める)。

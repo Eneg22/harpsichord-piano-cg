@@ -250,9 +250,12 @@ class PianoKey(HarpsichordKey):
     """ピアノの鍵 1 本。使い方は HarpsichordKey と同じ(set_front_force → step)。"""
 
     def __init__(self, pk: PianoKeyParams, sim: SimParams, client: int, pivot_xy: tuple[float, float] = (0.0, 0.0),
-                 extra_return_moment: float = 0.0):
-        """extra_return_moment: アクションの重さが鍵を戻す向きのモーメント(P2。バックレールの最初の縮みの見積もりだけに使う)。"""
+                 extra_return_moment: float = 0.0, visuals: bool = True):
+        """extra_return_moment: アクションの重さが鍵を戻す向きのモーメント(P2。バックレールの最初の縮みの見積もりだけに使う)。
+        visuals: False = 見た目だけの部品(頭の板・キャプスタン・バックチェックの見た目のリンク、レール・フェルトの板)を作らない
+          (P0。物理のプロセス(DIRECT)は描かないので要らない。質量 0 の固定のリンクでも stepSimulation の計算に入る)。"""
         self.pk = pk
+        self.visuals = visuals
         super().__init__(pk.key, sim, client, extra_return_moment=extra_return_moment, pivot_xy=pivot_xy,
                          wood_rgba=tuple(pk.colors["key_wood_rgba"]))
         # 支点の摩擦: 回転ジョイントのモーターを「目標速度 0、最大トルク = 摩擦トルク」の速度制御にする。
@@ -302,6 +305,8 @@ class PianoKey(HarpsichordKey):
         for rgba, half, center, orn in self.pk.extra_visuals:
             groups.setdefault(tuple(rgba), []).append((p.GEOM_BOX, dict(halfExtents=list(half)), list(center), list(orn)))
         extra_vis = []
+        if not self.visuals:
+            groups = {}          # P0: 見た目のリンクを作らない(物理のプロセス用)
         for rgba, items in groups.items():
             extra_vis.append(p.createVisualShapeArray(
                 shapeTypes=[t for t, _, _, _ in items],
@@ -346,14 +351,18 @@ class PianoKey(HarpsichordKey):
         # 上面 = フェルトに触れ始める角度での、フェルトの位置の鍵の下面の高さ(下面は z = 0 の線)
         top_f = pz + kp.world_z(-kp.felt_r, 0.0, kp.felt_touch_angle)
         top_b = pz + kp.world_z(kp.back_r, 0.0, kp.rest_angle)
+        self._felt_tops = (top_f, top_b)
+        if not self.visuals:
+            return
         for x, top in ((-kp.felt_r, top_f), (kp.back_r, top_b)):
             vis = p.createVisualShape(p.GEOM_BOX, halfExtents=half, rgbaColor=[0.2, 0.5, 0.2, 1], physicsClientId=cid)
             p.createMultiBody(baseMass=0, baseCollisionShapeIndex=-1, baseVisualShapeIndex=vis,
                               basePosition=[px + x, py, top - th / 2], physicsClientId=cid)
-        self._felt_tops = (top_f, top_b)
 
     def _build_rails(self) -> None:
         """バランスレール・フロントレール・バックレール(見た目だけ)。"""
+        if not self.visuals:
+            return
         kp, cid, c = self.kp, self.cid, self.pk.colors
         px, py, pz = self.pivot_world
         w, h, felt_th = 0.05, 0.012, 0.003
@@ -408,8 +417,11 @@ class PianoKey(HarpsichordKey):
     def felt_fields(self) -> dict[str, float]:
         """フロントレール・バックレールのフェルトの縮み [m](正 = 当たっている)と、縮む向きの速さ [m/s]。
         名前はハプシコード(KeyJackAssembly.felt_fields)とそろえる: key_felt = 前端の下、back_felt = 後端の下。"""
+        return self.felt_fields_at(*self.joint_state())
+
+    def felt_fields_at(self, ang: float, om: float) -> dict[str, float]:
+        """felt_fields と同じ値を、読み出し済みの関節の角度・角速度から(P0: 呼び出しを減らす)。"""
         kp = self.kp
-        ang, om = self.joint_state()
         rf, rb = kp.felt_r, kp.back_r
         return dict(
             key_felt_comp=rf * (math.sin(ang) - math.sin(kp.felt_touch_angle)),
@@ -417,6 +429,25 @@ class PianoKey(HarpsichordKey):
             back_felt_comp=self.back_rest_comp + rb * (math.sin(kp.rest_angle) - math.sin(ang)),
             back_felt_rate=-rb * math.cos(ang) * om,
         )
+
+    def apply_torque(self, angle: float, omega: float, extra_tau: float = 0.0) -> None:
+        """P0: PianoAction 用の apply_inputs。読み出し済みの角度・角速度を使い、鍵に働く力をすべて 1 つの関節のトルクにまとめて、
+        1 回の呼び出しで与える(HarpsichordKey.apply_inputs は、状態の読み出し 1 回 + トルク 1 回 + 指の力(applyExternalForce、
+        姿勢の読み出しと座標変換つき)だった)。
+        なぜ外力を関節のトルクにしてよいか: 鍵は固定の base に回転ジョイント 1 つでつながった 1 自由度の剛体なので、点 q に働く力 F の
+          効果は、支点まわりのモーメント(q × F の、関節の軸の成分)だけで決まる(支点の反力は固定の base が受ける)。
+        指の力: 前端の上面(front_x, front_top)の真下向き F。関節の軸は −y なので τ = −x'·F(x' = その点の支点からの水平の距離。前は負)。
+        extra_tau: バックチェック・ダンパーから鍵への力を、同じく関節のトルクにしたもの(PianoAction が計算する)。
+        P1(鍵だけ)のテストは今までどおり HarpsichordKey.apply_inputs を使う。"""
+        kp = self.kp
+        tau = -kp.damping * omega + self._front_felt_torque(angle, omega) + extra_tau
+        if kp.back_enabled:
+            tau += self._back_felt_torque(angle, omega)
+        if self._front_force > 0:
+            # world_x と同じ式(x cosθ − z sinθ)
+            xw = kp.front_x * math.cos(angle) - kp.front_top * math.sin(angle)
+            tau -= xw * self._front_force
+        p.setJointMotorControl2(self.body, KEY_LINK, p.TORQUE_CONTROL, force=tau, physicsClientId=self.cid)
 
     def front_speed(self) -> float:
         """前端の下向きの速さ [m/s](円弧の鉛直成分)。"""
