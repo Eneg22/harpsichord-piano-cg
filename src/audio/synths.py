@@ -34,8 +34,11 @@ def load_synth_params(name: str = "waveguide") -> VoiceParams | WaveguideParams:
     raise ValueError(f"unknown synth {name!r} (choices: {SYNTH_NAMES})")
 
 
-def make_synth(fs: float, params: VoiceParams | WaveguideParams):
-    """パラメータの型で音源を選ぶ。"""
+def make_synth(fs: float, params):
+    """パラメータの型で音源を選ぶ。P6: PianoTempParams ならピアノの仮の音(src/audio/piano_temp.py)。"""
+    from .piano_temp import PianoTempParams, PianoTempSynth
+    if isinstance(params, PianoTempParams):
+        return PianoTempSynth(fs, params)
     if isinstance(params, WaveguideParams):
         return WaveguideSynth(fs, params)
     return ToySynth(fs, params)

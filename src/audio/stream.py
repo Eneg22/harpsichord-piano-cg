@@ -35,6 +35,8 @@ from .waveguide import WaveguideParams
 #   同じプロセスの Python の音声コールバックが数 ms〜100 ms 待たされる。別プロセスなら GIL が別なので待たされない。
 #   64 は遅れが 2 ms 短いが余裕が少ないので、128 にした。
 DEFAULT_BLOCKSIZE = 128
+# 遅れを記録するイベント(P6: ピアノの hammer_strike を足した。ハプシコードでは出ないので、ハプシコードの記録は変わらない)
+RECORD_KINDS = (EventKind.PLUCK, EventKind.DAMPER_TOUCH, EventKind.HAMMER_STRIKE)
 DEFAULT_LATENCY: str | float = "low"
 
 
@@ -146,7 +148,7 @@ class AudioOutput:
             except queue.Empty:
                 break
             self.synth.handle(ev)
-            if ev.kind in (EventKind.PLUCK, EventKind.DAMPER_TOUCH):
+            if ev.kind in RECORD_KINDS:
                 self.records.put(LatencyRecord(ev.kind.value, ev.t_sim, ev.t_wall, now, t_dac))
         outdata[:, 0] = self.synth.render(frames)
         self.voices_max = max(self.voices_max, self.synth.n_active)

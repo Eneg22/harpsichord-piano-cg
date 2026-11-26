@@ -1,5 +1,6 @@
-"""P5 GUI: ピアノの鍵 1 本 + アクション(エスケープメント + バックチェック + レペティションレバー)+ ダンパー + 弦(C4、A キー)
-+ サステインペダル(スペースキー)。音は出さない(打弦・ダンパー・ペダルはターミナルに出すだけ。音は P6)。
+"""P6 GUI: ピアノの鍵 1 本 + アクション(エスケープメント + バックチェック + レペティションレバー)+ ダンパー + 弦(C4、A キー)
++ サステインペダル(スペースキー)。P6: イベント層(src/events/piano_events.py)を通し、音声のプロセスで仮の音を鳴らす
+(src/audio/piano_temp.py)。物理は P5 のまま(stage "p5")。
 
 実行:  .venv/bin/python -m src.physics.keyboard_gui --instrument piano [--single-process] [--seconds N] [--speed 1.0]
                                                    [--view side|front] [--auto scale] [--log-keys] [--dt 0.001]
@@ -7,9 +8,13 @@
   --single-process  比較用: 1 つのプロセスで GUI 接続の物理を進める
   --auto            キーの代わりに「0.3 s 押す → 0.4 s 離す」を繰り返す(--auto の値は何でもよい。動作確認用)
   --speed 0.1       10 倍のスローモーション(ハンマーの動きを見るとき)
-  --mute            ピアノでは音を出さないので効果なし(音声のプロセスも起動しない。P6 で仮の音を足す)
+  --mute            音を出さない(音声のプロセスを起動しない。イベントは作って数える)
+  --audio thread    比較用: 音声を物理のプロセスのスレッドで鳴らす(ハプシコードと同じ選択肢。既定は別のプロセス)
+  --blocksize / --latency   音声の設定(ハプシコードと同じ。既定 128 フレーム・"low")
+  --synth           ピアノでは使わない(音は spec/audio/piano_temp.yaml の仮の音だけ)
 操作: A = 押す(押している間だけ)、スペース = サステインペダル(押している間だけ踏む。P5)、
-  ↑↓ = 押す力を 1 段ずつ(30〜500 gf。P1 と同じ)、R = 休止位置へ(ペダルの状態はそのまま)。
+  ↑↓ = 押す力を 1 段ずつ(30〜1000 gf。P6 で上限を 500 → 1000 に。既定は 120 gf のまま)、R = 休止位置へ(ペダルの状態はそのまま。
+  音は damper_touch で止まる)。
   P5: 鍵を押すと、沈みの半分あたりで鍵の後端がダンパーのアンダーレバー(赤)を押し上げ、頭が弦から離れる。
   ペダルを踏むと、リフトレール(明るい灰)がアンダーレバーを持ち上げ、鍵を離してもダンパーは上がったまま。
   P4b: 押したままのとき、跳ね返ったハンマーはバックチェック(赤紫)に捕まる(弱い打鍵ではレペティションレバー(青)に受け止められ、
@@ -22,8 +27,9 @@
   ・P5: ダンパーが弦から離れた / 触れたら 1 行(鍵の沈み・ハンマーと弦の距離)。ペダルを踏んだ / 離したら 1 行
   ・10 Hz で 1 行に上書き(端末の幅で切る。端末でないときは 1 秒ごとに改行): 押す力・押している/離している・ペダル・前端の沈み・
     ハンマーの回転・弦とのすき間・ジャックの回転・ダンパーの持ち上がり・打弦の回数・計算時間・遅れ
-終了時: tests/output/p5/gui_summary.txt(打弦の数・ダンパーとペダルの回数・計算時間)、gui_strikes.csv(打弦の時刻・速さ・
-  外れたときの距離・捕まった位置)、gui_damper.csv(ダンパーとペダルのログ)。
+  ・P6: 打弦の行に、イベント層が捨てた打弦(ジャックが戻る前)の印。状態の行に音声のアンダーランの数
+終了時: tests/output/p6/gui_summary.txt(打弦・イベントの数・計算時間・音声の途切れ・遅れの内訳)、gui_strikes.csv(打弦の時刻・速さ・
+  外れたときの距離・捕まった位置)、gui_damper.csv(ダンパーとペダルのログ)、gui_events.csv(イベント層のイベント)。
 
 画面: 鍵(木の色 + 白鍵の頭)、キャプスタン(灰)、バックチェック(赤紫、針金は灰)、ウィペン(紫)、ジャック(橙)、
       レペティションレバー(青)、ドロップスクリュー(黄)、レットオフボタン(青緑)、ダンパー(赤、ワイヤーは灰)、
@@ -44,7 +50,7 @@ import time
 import numpy as np
 import pybullet as p
 
-from src.events.piano_key_events import PianoKeyContacts
+from src.events.piano_events import PianoEventLayer
 from src.events.types import EventKind
 from src.input.commands import GF, Action, KeyboardInput, KeyCommand, PedalCommand, PedalInput
 
@@ -54,11 +60,12 @@ from ..pose_share import HEADER
 from .action import JACK_LINK, LINK, REP_LINK, build_action
 from .damper import DAMPER_LINK, RAIL_LINK
 
-STAGE = "p5"
-OUT = PROJECT_ROOT / "tests" / "output" / "p5"
+STAGE = "p5"      # 物理の組み立て(P6 は物理を変えない)
+OUT = PROJECT_ROOT / "tests" / "output" / "p6"
 PC_KEYS = ("a",)   # C4 だけ(CLAUDE.md の割り当て)
-# ↑↓ で選ぶ押す力 [gf]。DW(50 gf)の前後は細かく、強い側は粗く(P1 と同じ。ハプシコードの 10〜200 gf は変えない)
-FORCE_LEVELS_GF = (30, 40, 50, 60, 70, 80, 100, 120, 150, 200, 250, 300, 400, 500)
+# ↑↓ で選ぶ押す力 [gf]。DW(50 gf)の前後は細かく、強い側は粗く(ハプシコードの 10〜200 gf は変えない)。
+# P6: 上限を 1000 gf に広げた(500 → 600, 800, 1000)。既定は key.yaml の input.press_force(120 gf)のまま
+FORCE_LEVELS_GF = (30, 40, 50, 60, 70, 80, 100, 120, 150, 200, 250, 300, 400, 500, 600, 800, 1000)
 N_POSE = 7         # 共有する関節の角度: 鍵、ウィペン、ジャック(ウィペンから)、ハンマー、レペティションレバー(ウィペンから。P4b)、
                    #   ダンパー(P5)、リフトレールの高さ(P5。休止から [m])
 PUBLISH_EVERY_S = 0.002
@@ -141,15 +148,19 @@ class StatusLine:
 class PianoSession:
     """物理の 1 ステップ分の処理(入力の反映 → 力 → stepSimulation → 打弦の記録・イベント)と、表示・報告。"""
 
-    def __init__(self, act, force_gf: float):
+    def __init__(self, act, force_gf: float, audio=None):
         self.act = act
         self.key = act.key
         self.dt = act.dt
         self.ki = KeyboardInput(1, default_gf=force_gf)
         self.pedal = PedalInput()                       # P5: サステインペダル
         self.force_gf = force_gf
-        self.ev = PianoKeyContacts(key_id=0)            # P1 の key_bottom / key_rest(ログだけ)
-        self.ev.update(0.0, self.key.felt_fields())     # 1 回目は状態を読むだけ
+        self.audio = audio
+        # P6: イベント層。イベントは音声へ直接送る(audio.post = Pipe に書くだけ。描画を経由しない)
+        self.ev = PianoEventLayer(1, sink=audio.post if audio is not None else None)
+        self.ev.update(0.0, [act.event_sample()])       # 1 回目は状態を読むだけ
+        self.press_wall: list[tuple[float, float]] = []   # 押すごとの (入力元が受け取った時刻, 物理が受け取った時刻)[perf_counter]
+        self.stats: dict = {}
         self.n = 0
         self.rows: list[tuple] = []   # (入力, 物理, イベント) [s]
         self.n_press = 0
@@ -163,10 +174,12 @@ class PianoSession:
             self.n_press += 1
             self.t_press = self.n * self.dt
             self.n_in_press = 0
+            self.press_wall.append((cmd.t or time.perf_counter(), time.perf_counter()))
 
     def apply_pedal(self, cmd: PedalCommand) -> None:
         if self.pedal.apply(cmd):
             self.act.set_pedal(self.pedal.down)
+            self.ev.pedal(self.n * self.dt, self.pedal.down)
             self.out.line(f"[pedal]  {'DOWN (sustain on)' if self.pedal.down else 'UP   (sustain off)'}  t {self.n * self.dt:.3f} s")
 
     def reset(self) -> None:
@@ -182,7 +195,7 @@ class PianoSession:
         self.n += 1
         t2 = time.perf_counter()
         s = self.act.after_step()
-        self.ev.update(self.n * self.dt, self.key.felt_fields())
+        evs = self.ev.update(self.n * self.dt, [self.act.event_sample()])   # 音声へ送るのもこの中
         t3 = time.perf_counter()
         self.rows.append((t1 - t0, t2 - t1, t3 - t2))
         if s is not None:
@@ -190,6 +203,8 @@ class PianoSession:
             t = self.n * self.dt
             self.strikes.append((t, t - self.t_press, s.speed, self.n_press, self.n_in_press, s.free_gap, s))
             tag = "" if self.n_in_press == 1 else f"  <- {self.n_in_press}. strike in this press (bounce)"
+            if not any(e.kind == EventKind.HAMMER_STRIKE for e in evs):
+                tag += "  [no hammer_strike: jack not back under the knuckle]"
             if s.free_gap is None:
                 rel = ""
             elif s.jack_at_strike:
@@ -220,19 +235,28 @@ class PianoSession:
             jack += f" rep {self.act.rep_rot_deg():4.1f}°"
         if self.act.p5:
             jack += f" damper {self.act.damper.head_offset()[1] * 1e3:4.1f} mm"
-        return (f"{self.force_gf:3.0f} gf {'DOWN' if self.ki.down[0] else 'up  '} pedal {'ON ' if self.pedal.down else 'off'} | dip {self.key.front_dip() * 1e3:5.2f} mm"
+        au = ""
+        if self.audio is not None:
+            self.stats = self.audio.poll_stats() or self.stats
+            if self.stats:
+                au = f" | xrun {self.stats['n_underflow']} voices {self.stats['voices']}"
+        return (f"{self.force_gf:4.0f} gf {'DOWN' if self.ki.down[0] else 'up  '} pedal {'ON ' if self.pedal.down else 'off'} | dip {self.key.front_dip() * 1e3:5.2f} mm"
                 f" | hammer {self.act.hammer_rise_deg():5.1f}° gap {self.act.head_gap() * 1e3:5.1f} mm{jack}"
-                f" | strikes {len(self.strikes)} (last {last}) | {step_us:.0f} us lag {max(0.0, lag_s) * 1e3:.0f} ms")
+                f" | strikes {len(self.strikes)} (last {last}){au} | {step_us:.0f} us lag {max(0.0, lag_s) * 1e3:.0f} ms")
 
-    def report(self, mode: str, wall: float, extra: list[str] | None = None) -> list[str]:
+    def report(self, mode: str, wall: float, extra: list[str] | None = None, final: dict | None = None) -> list[str]:
         n2 = sum(1 for s in self.strikes if s[4] > 1)
-        L = [f"P5 piano GUI mode={mode} stop after {wall:.1f} s wall, sim {self.n * self.dt:.2f} s",
-             f"presses {self.n_press}, strikes {len(self.strikes)} (2nd+ in a press: {n2}), "
-             f"key_bottom {self.ev.count(EventKind.KEY_BOTTOM)}, key_rest {self.ev.count(EventKind.KEY_REST)}"]
+        c = lambda k: self.ev.count(k)
+        L = [f"P6 piano GUI mode={mode} stop after {wall:.1f} s wall, sim {self.n * self.dt:.2f} s",
+             f"presses {self.n_press}, strikes {len(self.strikes)} (2nd+ in a press: {n2})",
+             f"events: hammer_strike {c(EventKind.HAMMER_STRIKE)} (rejected: {dict(self.ev.detectors[0].rejected) or 0}), "
+             f"damper_lift {c(EventKind.DAMPER_LIFT)}, damper_touch {c(EventKind.DAMPER_TOUCH)}, "
+             f"pedal_down {c(EventKind.PEDAL_DOWN)}, pedal_up {c(EventKind.PEDAL_UP)}, key_bottom {c(EventKind.KEY_BOTTOM)}, "
+             f"key_rest {c(EventKind.KEY_REST)} | log only: backcheck {c(EventKind.BACKCHECK)}, damper_stop {c(EventKind.DAMPER_STOP)}"]
         dlog = self.act.damper.log if self.act.p5 else None
         if dlog is not None:
-            L.append(f"damper lift {dlog.count('lift')}, touch {dlog.count('touch')}; pedal down {dlog.count('pedal_down')}, "
-                     f"up {dlog.count('pedal_up')}")
+            L.append(f"raw damper (no threshold): lift {dlog.count('lift')}, touch {dlog.count('touch')}; "
+                     f"pedal down {dlog.count('pedal_down')}, up {dlog.count('pedal_up')}")
         if self.rows:
             us = np.array(self.rows) * 1e6
             for j, nm in enumerate(("input+forces", "physics step", "strike+events")):
@@ -241,9 +265,16 @@ class PianoSession:
             busy = us.sum(axis=1)
             L.append(f"  total: mean {busy.mean():.1f} us = {busy.mean() / (self.dt * 1e6) * 100:.1f}% of 1 ms; "
                      f"sim/wall {self.n * self.dt / wall:.3f}")
+        L += audio_report(self, final)
         L += extra or []
         OUT.mkdir(parents=True, exist_ok=True)
         (OUT / "gui_summary.txt").write_text("\n".join(L) + "\n")
+        with open(OUT / "gui_events.csv", "w", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(["t_sim_s", "kind", "key_id", "string_id", "data"])
+            for e in self.ev.events:
+                w.writerow([f"{e.t_sim:.3f}", e.kind.value, e.key_id, e.string_id,
+                            " ".join(f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}" for k, v in e.data.items())])
         with open(OUT / "gui_strikes.csv", "w", newline="") as fh:
             w = csv.writer(fh)
             w.writerow(["t_sim_s", "ms_after_press", "speed_m_s", "press", "strike_in_press", "jack_release_gap_mm",
@@ -259,8 +290,42 @@ class PianoSession:
                 for e in dlog.events:
                     w.writerow([f"{e.t:.3f}", e.kind, f"{e.key_dip * 1e3:.2f}", f"{e.hammer_gap * 1e3:.2f}",
                                 f"{e.head_speed * 1e3:.0f}"])
-        L.append(f"-> {OUT / 'gui_summary.txt'}, {OUT / 'gui_strikes.csv'}, {OUT / 'gui_damper.csv'}")
+        L.append(f"-> {OUT / 'gui_summary.txt'}, {OUT / 'gui_strikes.csv'}, {OUT / 'gui_damper.csv'}, {OUT / 'gui_events.csv'}")
         return L
+
+
+def audio_report(s: PianoSession, final: dict | None) -> list[str]:
+    """音声の途切れと、押す → 音 の遅れの内訳(ハプシコードの keyboard_split.latency_table と同じ考え方)。
+    hammer_strike ごとに、直前に押したときの時刻と組にする。音の時刻は音声のプロセスの記録(t_event = イベントを作った時刻で組にする)。"""
+    if not final:
+        return ["audio: off (--mute)" if s.audio is None else "audio: no final stats"]
+    st = final.get("stats") or {}
+    L = [f"audio: underflow {st.get('n_underflow')}, DAC time jumps {st.get('n_dac_jump')}, late callbacks {st.get('n_late')}, "
+         f"callback max {st.get('cb_max_s', 0) * 1e3:.2f} ms, max gap {st.get('cb_gap_max_s', 0) * 1e3:.1f} ms"]
+    recs = {r.t_event: r for r in final.get("records", []) if r.kind == "hammer_strike"}
+    cols = {"key->physics": [], "physics->strike": [], "strike->callback": [], "callback->DAC": [], "strike->sound": [],
+            "key->sound": []}
+    for e in s.ev.events:
+        if e.kind != EventKind.HAMMER_STRIKE:
+            continue
+        prev = [x for x in s.press_wall if x[1] <= e.t_wall]
+        r = recs.get(e.t_wall)
+        if r is not None:
+            cols["strike->callback"].append(r.t_callback - e.t_wall)
+            cols["callback->DAC"].append(r.t_dac - r.t_callback)
+            cols["strike->sound"].append(r.t_dac - e.t_wall)
+        if prev:
+            t_key, t_phys = prev[-1]
+            cols["key->physics"].append(t_phys - t_key)
+            cols["physics->strike"].append(e.t_wall - t_phys)
+            if r is not None:
+                cols["key->sound"].append(r.t_dac - t_key)
+    L.append("latency [ms] (median / p95 / max, n):")
+    for nm, v in cols.items():
+        if v:
+            a = np.array(v) * 1e3
+            L.append(f"  {nm:16s}: {np.median(a):7.2f} / {np.percentile(a, 95):7.2f} / {a.max():7.2f}  (n={len(a)})")
+    return L
 
 
 def auto_down(t: float) -> bool:
@@ -268,8 +333,8 @@ def auto_down(t: float) -> bool:
 
 
 def banner(force_gf: float, mode: str) -> str:
-    return (f"piano P5: A = C4 (hold to press) | SPACE = sustain pedal (hold) | ↑↓ force {FORCE_LEVELS_GF[0]}..{FORCE_LEVELS_GF[-1]} gf "
-            f"(now {force_gf:.0f}) | R reset  [{mode}, no sound until P6; strikes are printed below]\n"
+    return (f"piano P6: A = C4 (hold to press) | SPACE = sustain pedal (hold) | ↑↓ force {FORCE_LEVELS_GF[0]}..{FORCE_LEVELS_GF[-1]} gf "
+            f"(now {force_gf:.0f}) | R reset  [{mode}; temporary piano sound (P6); strikes are printed below]\n"
             f"  note (P4b): while the key is held, the hammer is caught by the backcheck (magenta), or on soft blows held by "
             f"the repetition lever (blue) about 3 mm below the string. After release the lever lifts the hammer, the jack "
             f"returns under the knuckle, and the key can be played again without R.\n"
@@ -279,12 +344,14 @@ def banner(force_gf: float, mode: str) -> str:
 
 # ====================================================================== 3 プロセス(物理の子プロセス)
 def physics_main(cfg: dict, pose_shared, in_conn, st_conn) -> None:
-    """物理のプロセス(spawn)。ハプシコードの keyboard_split.physics_main と同じ流れ。P4b も音声のプロセスを起動しない。"""
-    signal.signal(signal.SIGINT, signal.SIG_IGN)   # 止めるのは描画からの合図だけ(keyboard_split と同じ理由)
+    """物理のプロセス(spawn)。ハプシコードの keyboard_split.physics_main と同じ流れ。
+    P6: 音声のプロセス(物理の子)を起動し、イベントを直接送る(描画を経由しない)。"""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)   # 止めるのは描画からの合図だけ(keyboard_split と同じ理由)。音声の子にも引き継がれる
+    audio = start_audio(cfg)
     cid = p.connect(p.DIRECT)
     act, ap = build_action(cid, time_step=cfg["dt"], stage=STAGE)
     act.settle()
-    s = PianoSession(act, ap.pk.press_force / GF)
+    s = PianoSession(act, ap.pk.press_force / GF, audio)
     dt = act.dt
     count = 0
 
@@ -333,11 +400,31 @@ def physics_main(cfg: dict, pose_shared, in_conn, st_conn) -> None:
     wall = time.perf_counter() - t_start
     p.disconnect(cid)
     print()
-    lines = s.report(f"split ({reason})", wall)
+    final = audio.close() if audio is not None else None
+    lines = s.report(f"split ({reason})", wall, final=final)
     try:
         st_conn.send(("done", lines))
     except (BrokenPipeError, OSError):
         pass
+
+
+def audio_cfg(args) -> dict:
+    return dict(mute=args.mute, blocksize=args.blocksize, latency=args.latency, audio=args.audio)
+
+
+def start_audio(cfg: dict):
+    """P6: ピアノの仮の音の音声(既定は別のプロセス。ハプシコードの keyboard_split と同じ作り方)。--mute なら None。"""
+    if cfg["mute"]:
+        return None
+    from src.audio.piano_temp import load_piano_temp_params
+    from src.audio.process import AudioProcess, AudioThread
+    from src.audio.stream import DEFAULT_BLOCKSIZE, DEFAULT_LATENCY
+    lat = cfg["latency"] or DEFAULT_LATENCY
+    lat = lat if lat in ("low", "high") else float(lat)
+    cls = AudioProcess if cfg["audio"] == "process" else AudioThread
+    audio = cls(load_piano_temp_params()[0], blocksize=cfg["blocksize"] or DEFAULT_BLOCKSIZE, latency=lat)
+    print(audio.describe() + "  synth: piano_temp (P6)", flush=True)
+    return audio
 
 
 def setup_gui(args):
@@ -360,7 +447,7 @@ def render_main(args) -> None:
     pose = ctx.Array("d", HEADER + N_POSE, lock=True)
     in_recv, in_send = ctx.Pipe(duplex=False)
     st_recv, st_send = ctx.Pipe(duplex=False)
-    cfg = dict(dt=args.dt, speed=args.speed)
+    cfg = dict(dt=args.dt, speed=args.speed, **audio_cfg(args))
     proc = ctx.Process(target=physics_main, args=(cfg, pose, in_recv, st_send), daemon=False, name="piano-physics")
     proc.start()
     in_recv.close()
@@ -443,7 +530,7 @@ def render_main(args) -> None:
         p.disconnect(cid)
     lines = None
     try:
-        deadline = time.perf_counter() + 10.0
+        deadline = time.perf_counter() + 20.0   # 物理は音声を閉じてから報告する(最大数秒)
         while time.perf_counter() < deadline and proc.is_alive():
             if st_recv.poll(0.1):
                 try:
@@ -472,11 +559,12 @@ def render_main(args) -> None:
 def run_single(args) -> None:
     from src.input.pc_keyboard import PcKeyboardSource, PcPedalSource
 
+    audio = start_audio(audio_cfg(args))
     cid, act, ap = setup_gui(args)
     p.configureDebugVisualizer(p.COV_ENABLE_RENDERING, 0)
     act.settle()
     p.configureDebugVisualizer(p.COV_ENABLE_RENDERING, 1)
-    s = PianoSession(act, ap.pk.press_force / GF)
+    s = PianoSession(act, ap.pk.press_force / GF, audio)
     src = PcKeyboardSource(PC_KEYS, raw_log=args.log_keys)
     pedal_src = PcPedalSource(raw_log=args.log_keys)
     dt = act.dt
@@ -520,7 +608,8 @@ def run_single(args) -> None:
     if p.isConnected(cid):
         p.disconnect(cid)
     print()
-    for line in s.report(f"single ({reason})", wall):
+    final = audio.close() if audio is not None else None
+    for line in s.report(f"single ({reason})", wall, final=final):
         print(line)
     if args.log_keys:
         OUT.mkdir(parents=True, exist_ok=True)

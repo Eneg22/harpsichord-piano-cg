@@ -308,6 +308,18 @@ class StrikeLog:
         return new
 
 
+@dataclass(slots=True)
+class PianoSample:
+    """P6: イベント層に渡す 1 ステップ分の値(PianoAction.event_sample)。"""
+    strike: Strike | None          # このステップで食い込みが 0 → 正になった打弦(生の判定。P2 からの StrikeLog)
+    on_jack: bool                  # ジャック → ナックルの接触がある
+    jack_rot_deg: float | None     # ジャックの回転(休止から、外れる向きが正)[deg]。ナックルに触れていないときは None(読まない)
+    felt: dict                     # 鍵のフェルトの縮みと速さ(PianoKey.felt_fields)
+    damper_pen: float | None       # ダンパーの頭の弦への食い込み [m](正 = 触れている)。ダンパーなし(P5 より前)は None
+    damper_stop: bool              # アンダーレバーがストップレールに当たっている
+    check: Strike | None           # このステップでバックチェックに捕まった打弦(P4a)
+
+
 # ====================================================================== 組み立て
 class PianoAction:
     """鍵 1 本 + アクション + 弦。毎ステップ set_front_force() → step()。"""
@@ -342,6 +354,7 @@ class PianoAction:
         self._set_contacts()
         self._prep_p3_constants()
         self.damper = Damper(ap.dmp, client, self.origin) if self.p5 else None
+        self.new_strike: Strike | None = None        # P6: このステップの打弦(after_step が設定)
         self.new_damper: DamperEvent | None = None   # P5: このステップで頭が弦から離れた / 触れた(after_step が設定)
         # P4a の摩擦の上限に使う、支点まわりの慣性(ハンマーは論文の値、鍵は鉛・頭の板を含む合成)
         self.hammer_iyy_pivot = geo.hammer.inertia_about(np.zeros(2))
@@ -1028,6 +1041,7 @@ class PianoAction:
         self.new_check = None
         if self.p4a:
             self._update_check(om, -d)
+        self.new_strike = s              # P6: このステップの打弦(event_sample が渡す)
         self.new_damper = None
         if self.p5:
             kind = self.damper.after_step(self.t)
@@ -1037,6 +1051,18 @@ class PianoAction:
                 self.damper.log.events.append(e)
                 self.new_damper = e
         return s
+
+    def event_sample(self) -> "PianoSample":
+        """P6: イベント層(src/events/piano_events.py)に渡す、このステップの値(after_step の後に呼ぶ)。
+        イベント層は物理を import しないので、必要な値だけをここでまとめる。ジャックの角度は、ナックルに触れているときだけ読む
+        (戻ったかの判定にしか使わないので、呼び出しを減らす)。"""
+        jd = None
+        if self.p3 and self.on_jack:
+            jd = math.degrees(self.rest_pose[2] - self.jack_state()[0])
+        dmp = self.damper
+        return PianoSample(self.new_strike, self.on_jack, jd, self.key.felt_fields(),
+                           None if dmp is None else dmp.head_pen, dmp is not None and dmp.stop_force > 0,
+                           self.new_check)
 
     def _update_check(self, om: float, gap: float) -> None:
         """P4a: 最後の打弦のあと(弦から離れたあと)、バックチェックに触れた・捕まったを記録する。

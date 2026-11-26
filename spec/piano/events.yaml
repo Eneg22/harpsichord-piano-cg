@@ -1,0 +1,33 @@
+# ピアノ イベント層(1鍵・C4)の仕様 — P6。src/events/piano_events.py が読む。
+#
+# 単位: 長さ mm / 角度 deg / 無次元 _coef。キー名の末尾が単位(src/physics/units.py)。
+# イベント層は鍵ごとの状態機械(物理が不安定なときの安全網)。二度打ちの主たる抑制は物理(P4a・P4b で 0)。
+# しきい値の根拠のデータ: tests/output/p6/p6_thresholds.txt(tests/test_piano_events_p6.py の単体実行で作る)。
+
+hammer:
+  # hammer_strike は「ジャックがナックルの下に戻ってから」次を許す(戻る前の打弦は捨てて数える)。
+  # 戻った = ジャック → ナックルの接触がある かつ ジャックの回転(休止から)がこれ未満。P3〜P5 のテストの「ジャックが戻った」と同じ値
+  jack_home_deg:
+    value: 0.5
+    assumed: false  # 設計上の値(P3〜P5 のテストと同じ判定)。打弦のあと押したままでは 2.4〜10.8°(P4b の測定)なので区別できる
+  contact_pos_coef:
+    value: 0.12
+    assumed: true   # 弦の上の打点(弦の振動する長さに対する、駒でない側 = アグラフの側の端からの比)。中音域でよく言われる 1/7〜1/9 の
+                    # あたりに置いた。資料で確かめていない(Fletcher & Rossing 未精読)。音側のくし形に使う
+
+contacts:
+  # key_bottom / key_rest: フェルトの縮みが「0 以下 → 正」になったステップで出す(ハプシコードと同じ規則)。
+  # いったん当たったら、この量以上離れるまで同じ接触を出さない。ハプシコードは 0.02 mm(src/events/detector.py。変えない)。
+  rearm_separation_mm:
+    value: 0.5
+    assumed: false  # 測定から決めた値。100 回 × 120 / 400 gf(P4b・P5 の組み立て)で、余分な接触の前の離れは最大 0.196 mm
+                    # (400 gf の key_bottom の跳ね返り。速さ 26〜129 mm/s)、本来の接触の前の離れは最小 8.88 mm(押す・戻す全行程)。
+                    # 0.5 mm は余分の 2.5 倍・本来の 1/18。途中まで戻して押し直すとき、前端が 0.5 mm 以上戻れば key_bottom がもう一度出る
+
+damper:
+  # damper_touch: 頭が弦に触れた(食い込み > 0。しきい値なし)。damper_lift: 触れていた頭が、この量以上 弦から離れた。
+  lift_separation_mm:
+    value: 0.3
+    assumed: false  # 測定から決めた値。離したあと弦に戻った頭の跳ね返りは最大 0.163 mm(3000 gf。2000 gf で 0.015 mm、それ以下は 0)。
+                    # 0.3 mm にすると、damper_lift は生の判定より 1 ms(3000 gf)〜6 ms(60 gf)遅れるが、どの力でも打弦より前
+                    # (3000 gf: 生 17 ms・0.3 mm で 18 ms、打弦 19 ms)

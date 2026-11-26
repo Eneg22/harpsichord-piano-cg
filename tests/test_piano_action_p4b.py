@@ -19,8 +19,8 @@ pytest:    .venv/bin/python -m pytest tests/test_piano_action_p4b.py -s
   DW 50 ± 5 gf、UW > 0、60〜3000 gf のすべての力で 1 回の押下の打弦は 1 回、打弦の速さが押す力に対して単調に増える、
   すべての力で離したあとハンマーがバックチェックから離れ、ジャックがナックルの下に戻り、鍵が戻る、貫通・暴れなし、
   120 gf と 400 gf で押す→離すを 100 回: 毎回 打弦 1 回・鍵が休止に戻る・ジャックがナックルの下に戻る。
-  同じ 100 回で key_bottom と key_rest がそれぞれ 1 回: xfail(strict)。鍵の小さな跳ね返りで 2 回出る(P4a でも同じ。
-  理由は test_100_cycles_key_events_once の説明。報告で相談)。
+  同じ 100 回で key_bottom と key_rest がそれぞれ 1 回(P6: ピアノのイベント層の規則 = 0.5 mm 離れたら再び出せる。
+  P4b の時点ではハプシコードの 0.02 mm で、鍵の小さな跳ね返りで 2 回出たので xfail にしていた)。
   P3 の 100 回のテスト(test_piano_action_p3.py の test_100_cycles)も P4b の組み立てで合格すること。
 """
 from __future__ import annotations
@@ -83,7 +83,7 @@ class Press:
     max_jack_deg: float = 0.0        # ジャックの回転の最大(外れる向き)[deg]
     max_rep_deg: float = 0.0         # レバーの回転の最大(休止からの、上がる向き)[deg]
     min_rep_deg: float = 0.0         # 同じく下がる向きの最大(負)[deg]
-    n_bottom: int = 0                # key_bottom の回数(P1 の PianoKeyContacts。ハプシコードと同じ規則: 縮みが 0 → 正、0.02 mm 離れたら再び出せる)
+    n_bottom: int = 0                # key_bottom の回数(PianoKeyContacts: 縮みが 0 → 正、P6 から 0.5 mm 離れたら再び出せる)
     n_rest: int = 0                  # key_rest の回数(同じ)
     # 離したあと(離した時刻から)
     t_check_off: float | None = None   # ハンマーがバックチェックから離れた(力 0 が OFF_RUN ステップ続いた最初)[s]
@@ -343,14 +343,11 @@ def test_100_cycles(cycles, force_gf):
     assert not bad
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "鍵の小さな跳ね返りで key_bottom / key_rest が 2 回出る(P4a でも同じ)。120 gf: 余分な key_rest が 100 回中 約 44 回"
-    "(速さ 7 mm/s 以下。遅れて戻るハンマーがウィペン経由で鍵をわずかに押し、0.02 mm 以上離れる)。400 gf: 余分な key_bottom が"
-    "毎回(約 64 mm/s。前のフェルトでの跳ね返り)。直すには P1 の鍵のフェルト(仮置き)の減衰か、P6 のピアノのイベント層の規則"
-    "(離れる量・速さのしきい値)を決める必要があり、報告で相談する"))
 @pytest.mark.parametrize("force_gf", CYCLE_FORCES_GF)
 def test_100_cycles_key_events_once(cycles, force_gf):
-    """100 回のそれぞれで、鍵の最下点(key_bottom)と休止(key_rest)がそれぞれ 1 回(P1 の PianoKeyContacts の規則)。"""
+    """100 回のそれぞれで、鍵の最下点(key_bottom)と休止(key_rest)がそれぞれ 1 回(PianoKeyContacts。P6 の離れのしきい値 0.5 mm)。
+    P4b の時点(0.02 mm)では、120 gf で余分な key_rest(速さ 7 mm/s 以下、離れ 0.04 mm 以下)、400 gf で余分な key_bottom
+    (前のフェルトでの跳ね返り。離れ 0.2 mm 以下)が出て xfail だった。"""
     res = cycles[force_gf]
     print(f"{force_gf} gf: bottom once {sum(r.n_bottom == 1 for r in res)}/{N_CYCLES}, rest once {sum(r.n_rest == 1 for r in res)}")
     assert all(r.n_bottom == 1 and r.n_rest == 1 for r in res)

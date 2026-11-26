@@ -20,6 +20,12 @@ class EventKind(str, Enum):
     KEY_BOTTOM = "key_bottom"      # 鍵の前端が最下点のフェルトに当たった(押したとき)
     JACK_RAIL = "jack_rail"        # ジャックの頭がジャックレールのフェルトに当たった
     KEY_REST = "key_rest"          # 鍵の後端がバックタッチのフェルトに当たった(離したとき)
+    # P6: ピアノ(src/events/piano_events.py)。damper_lift / damper_touch / key_bottom / key_rest はハプシコードと同じ種類を使う
+    HAMMER_STRIKE = "hammer_strike"  # ハンマーが弦に当たった瞬間(data: velocity [m/s], contact_pos [弦長に対する比])
+    PEDAL_DOWN = "pedal_down"        # サステインペダルを踏んだ
+    PEDAL_UP = "pedal_up"            # サステインペダルを離した
+    BACKCHECK = "backcheck"          # 機構音の候補(ログだけ。音にしない): 落ちてきたハンマーがバックチェックに捕まった
+    DAMPER_STOP = "damper_stop"      # 機構音の候補(ログだけ): ダンパーのアンダーレバーがストップレールに当たった
 
 
 @dataclass(frozen=True, slots=True)
