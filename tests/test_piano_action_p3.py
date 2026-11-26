@@ -20,7 +20,8 @@ pytest:    .venv/bin/python -m pytest tests/test_piano_action_p3.py -s
   静的なレットオフ 2.0 ± 0.3 mm(ごくゆっくり = 1 mm/s。ボタンの高さを合わせたときの 2 mm/s とは別の測定)、
   鍵の沈み 10.0 ± 0.3 mm(120 gf)、3000 gf までのすべての力で打弦後にハンマーが弦から離れる(押したままでも)、
   打弦の速さが押す力に対して単調に増える。
-  押す→離すを 100 回: xfail(strict)。P3 の部品だけでは物理的に満たせない(報告に書いた。理由は test_100_cycles の説明)。
+  押す→離すを 100 回: P4b の組み立て(レペティションレバーあり)で検収する(P4b の指示)。P3 の部品だけでは物理的に満たせない
+  (理由は test_100_cycles の説明)。
 """
 from __future__ import annotations
 
@@ -248,13 +249,23 @@ def test_speed_increases_with_force(act):
     assert all(b > a for a, b in zip(v, v[1:]))
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "P3 の部品だけでは満たせない(P4 で解消): ジャックが外れたあと、ハンマーはハンマーの休みに落ちる。"
-    "(1) ハンマーの重さが鍵に乗らないと、鍵は前が重い(静的な UW 約 −28 gf)ので最下点から戻らない。"
-    "(2) 戻ったとしても、休みに載ったナックルは休止のジャックの上面より 約 0.2 mm 低く、ジャックが下に戻れない。"
-    "実物ではレペティションレバー(ハンマーをウィペンで受けて持ち上げる)とバックチェック(鍵で受ける)がこれを防ぐ。"))
+@pytest.fixture(scope="module")
+def act_p4b():
+    cid, a = make(stage="p4b")
+    yield a
+    p.disconnect(cid)
+
+
 @pytest.mark.parametrize("force_gf", CYCLE_FORCES_GF)
-def test_100_cycles(act, force_gf):
+def test_100_cycles(act_p4b, force_gf):
+    """押す→離すを 100 回: 毎回打弦し、鍵が戻り、ジャックがナックルの下に戻る。
+    P4b で検収する(P3 では xfail だった)。P3 の部品だけでは満たせない: ジャックが外れたあと、ハンマーはハンマーの休みに落ちる。
+    (1) ハンマーの重さが鍵に乗らないと、鍵は前が重い(静的な UW 約 −28 gf)ので最下点から戻らない。
+    (2) 戻ったとしても、休みに載ったナックルは休止のジャックの上面より 約 0.2 mm 低く、ジャックが下に戻れない。
+    レペティションレバー(ハンマーをウィペンで受けて持ち上げる)がこれを解消する(P4b)。
+    前提の変更: 組み立てが p3 → p4b。jack_home の判定(休止でハンマーが「jack top」で始まる支えに載る)はそのまま
+    (P4b の休止の支えは「jack top+rep」)"""
+    act = act_p4b
     res = run_cycles(act, force_gf)
     n = [r.n for r in res]
     print(f"{force_gf} gf: presses with a strike {sum(x > 0 for x in n)}/{N_CYCLES}, jack home {sum(r.jack_home for r in res)}")

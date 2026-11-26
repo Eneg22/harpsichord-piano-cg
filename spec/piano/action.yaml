@@ -1,4 +1,4 @@
-# ピアノ アクション(1鍵・C4)機構仕様書 — P4a(バックチェック)。P2(ハンマー直結)・P3(エスケープメント)の値も残す(テスト用)
+# ピアノ アクション(1鍵・C4)機構仕様書 — P4b(レペティションレバー)。P2(ハンマー直結)・P3(エスケープメント)・P4a(バックチェック)の値も残す(テスト用)
 #
 # 単位: 長さ mm / 質量 g / 力 gf / 慣性 g·cm² / トルク N·mm / 時間 s。キー名の末尾が単位(src/physics/units.py)。
 # 出典: Hirschkorn (2004) "Dynamic Model of a Piano Action Mechanism" 付録 A(Boston GP-178 の鍵 52 の実測)。
@@ -20,8 +20,11 @@
 #   レットオフボタン(Pg6–Pj3)。鍵の沈みを 10.0 mm に戻す。
 # P4a で足すもの: バックチェック(鍵の後ろの線 Pk6)とハンマーの尾(円 Ph3)の接触(表 A.8 接触 4)。
 #   バックチェックの位置をシミュレーションで合わせる(2.3 節の調整 7)。
-# 作らないもの: レペティションレバー(P4b)、ダンパー(P5)。
-# コードは stage = "p4a"(既定)/ "p3" / "p2" で組み立て方を切り替える(src/physics/piano/action.py)。
+# P4b で足すもの: レペティションレバー(ウィペンに回転ジョイント、支点 Pw3)。ばね(式 A.3)、関節の摩擦(表 A.9)、
+#   接触 6(Pw6–Pr3 レバーの休みのパッド)、9(Pj5–Pr4 ジャックの右の側面)、10(Pr2–Ph2 ナックル)、11(Pr5–Pg7 ドロップスクリュー)。
+#   調整 4(レバーの高さ = ナックルの下のジャックと同じ)、調整 6(ドロップ 3.0 mm)。鉛はレバーの質量を入れて逆算し直す。
+# 作らないもの: ダンパー(P5)。
+# コードは stage = "p4b"(既定)/ "p4a" / "p3" / "p2" で組み立て方を切り替える(src/physics/piano/action.py)。
 
 ground:
   whippen_pivot_mm:      {value: [-181.0, 52.8], assumed: false}   # 表 A.2 Pg2(ピン)
@@ -29,6 +32,10 @@ ground:
   string_point_mm:       {value: [-219.6, 170.6], assumed: false}  # 表 A.2 Pg9(線。法線 (0, −1) = 下向きの面 = 弦の下面。論文では動かない剛体)
   hammer_rest_center_mm: {value: [-192.1, 76.6], assumed: false}   # 表 A.2 Pg8(円。ハンマーの休み = ハンマーレール)
   hammer_rest_radius_mm: {value: 5.0, assumed: false}              # 表 A.2 Pg8 の半径
+  drop_screw_center_mm:  {value: [-84.3, 113.2], assumed: false}   # 表 A.2 Pg7(円。ドロップスクリューの先。レバーの線 Pr5 が当たる。原本で確認)。
+                                                                   #   X はそのまま使う。Y は使わない: コードが regulation.drop に合うよう決める
+                                                                   #   (論文 2.3 節の調整 6「レバーの上のねじを回す」と同じ)
+  drop_screw_radius_mm:  {value: 3.3, assumed: false}              # 表 A.2 Pg7 の半径
   letoff_button_mm:      {value: [-58.0, 64.0], assumed: false}    # 表 A.2 Pg6(線、法線 (0, −1) = 下向きの面。ジャックのつま先 Pj3 が当たる)。
                                                                    #   X はそのまま使う。Y(高さ)は使わない: コードが regulation.letoff に合うよう決める
                                                                    #   (論文 2.3 節の調整 5 と同じ。論文の Y = 64.0 のままだとこの組み立てではレットオフ 約 12 mm)
@@ -38,7 +45,10 @@ whippen:
   com_mm:              {value: [50.2, -1.8], assumed: false}     # 表 A.1(重心)
   inertia_cm_g_cm2:    {value: 169, assumed: false}              # 表 A.1 1.69E-05 kg·m²
   jack_pivot_mm:       {value: [98.9, -3.5], assumed: false}     # 表 A.4 Pw2(ジャックのピン)
-  repetition_pivot_mm: {value: [48.3, 27.5], assumed: false}     # 表 A.4 Pw3(レペティションのピン)。P4 で使う
+  repetition_pivot_mm: {value: [48.3, 27.5], assumed: false}     # 表 A.4 Pw3(レペティションのピン。原本で確認)。P4b で使う
+  rep_pad_point_mm:    {value: [17.0, 1.5], assumed: false}      # 表 A.4 Pw6(線、法線 (0, 1) = 上向き。レバーの後ろのパッド Pr3 が載る。原本で確認)。
+                                                                 #   X はそのまま。Y はコードが調整 4 で合わせる(論文の値のままだと、レバーの上面が
+                                                                 #   ナックルより 1.07 mm 低い。調整 4「パッドのねじで、ジャックと同じ高さにする」)
   heel_center_mm:      {value: [59.5, 3.0], assumed: false}      # 表 A.4 Pw5(円。キャプスタンが当たるヒールのクッション)
   heel_radius_mm:      {value: 25.3, assumed: false}             # 表 A.4 Pw5 の半径(大きな丸みとして近似されている)
   jack_stop_point_mm:  {value: [75.9, 18.9], assumed: false}     # 表 A.4 Pw4(線。ジャックの休みの止め)
@@ -76,6 +86,45 @@ jack:
   collision_height_mm:  {value: 20.0, assumed: true}             # 衝突形状にする上端からの長さ(ナックルに当たる部分だけ。下は見た目だけ)
   depth_mm:             {value: 10.0, assumed: true}             # 幅の向きの厚み。論文に値なし
   rgba: [0.95, 0.55, 0.10, 1]                                    # 橙(docs/parts_colors.md)
+
+repetition:
+  # P4b: レペティションレバー。ウィペンの子の回転ジョイント(支点 Pw3)。ジャックとは兄弟(どちらもウィペンの子)。
+  # 角度 θr = ウィペンから測る(論文の図 2.3、反時計回りが正 = レバーの前(+X)が上がる)。
+  mass_g:              {value: 3.71, assumed: false}             # 表 A.1 Repetition(原本で確認)
+  com_mm:              {value: [2.1, -1.2], assumed: false}      # 表 A.1
+  inertia_cm_g_cm2:    {value: 41.0, assumed: false}             # 表 A.1 4.10E-06 kg·m²
+  top_center_mm:       {value: [36.3, -52.1], assumed: false}    # 表 A.6 Pr2(複合形: 円弧 + 両端から延びる接線。ナックル Ph2 が載る上面)
+  top_radius_mm:       {value: 55.2, assumed: false}             #   半径 55.2 mm(大きな丸み)。円弧の上端(1.571 rad)= Y 3.1 mm
+  top_arc_deg:         {value: [74.48, 90.0], assumed: false}    #   円弧 1.300〜1.571 rad(原本の表は rad。ここは度で書く)
+  pad_center_mm:       {value: [-36.1, -9.3], assumed: false}    # 表 A.6 Pr3(円。後ろのパッド。ウィペンの線 Pw6 に載る = 接触 6)
+  pad_radius_mm:       {value: 5.0, assumed: false}
+  jack_stop_center_mm: {value: [52.7, -0.9], assumed: false}     # 表 A.6 Pr4(円。ジャックの右の側面 Pj5 が当たる = 接触 9。外れたジャックの振れを止める)
+  jack_stop_radius_mm: {value: 5.0, assumed: false}
+  screw_point_mm:      {value: [56.1, 1.7], assumed: false}      # 表 A.6 Pr5(線。ドロップスクリュー Pg7 が当たる = 接触 11)
+  screw_normal_coef:   {value: [0.317, 0.948], assumed: false}   # 表 A.6 Pr5 の単位法線
+  spring_stiffness_Nmm_per_rad: {value: 73.0, assumed: false}    # 式 (A.3) T = −0.073·(θr − 0.832) N·m(原本で確認。テキストの抽出では
+  spring_free_angle_deg:        {value: 47.670, assumed: false}  #   負号が落ちるが、+ なら残るので両方とも −)。0.832 rad = 47.670°。
+                                                                 #   θr の定義 = 「レバーとウィペンのなす角」= 関節の角度。休止(θr 約 0.375 rad)で
+                                                                 #   T = 約 +0.033 N·m(反時計回り = 前を持ち上げる向き)。これを後ろのパッドが受ける
+  friction_torque_Nmm: {value: 2.47, assumed: false}             # 表 A.9 Repetition A = 0.00247 N·m(動摩擦トルク)
+  damping_Nmm_s_per_rad:
+    value: 10.0
+    assumed: true   # 関節の粘性減衰 0.01 N·m·s/rad(論文にない要素。追加した)。理由: 鍵を押したままにすると、ハンマーがレバーのばね
+                    #   (ナックルで 約 0.9 N > ハンマーの重さ 約 0.65 N)の上でほとんど減衰せずに上下し、その振れで弦をもう一度打った
+                    #   (80 gf で 2 回など)。関節の摩擦(上の 2.47 N·mm)だけでは 1 往復で失う力学的エネルギーが少ない。
+                    #   試した値: 0 / 0.003 / 0.005 では 80〜2000 gf のどこかで 2 回打ち、0.01 で 60〜3000 gf すべて 1 回。
+                    #   陽的に計算するので c·dt/I = 0.01 × 1E-3 / 6.6E-5(慣性 16 倍)≈ 0.15(< 1)。
+                    #   影響: 弱い打鍵(80〜400 gf)では、跳ね返ったハンマーがバックチェックまで下りず、レバーに受け止められる
+  inertia_factor_coef: {value: 16.0, assumed: true}              # 慣性の水増しの倍率(支点まわり。質量と重心はそのまま)。理由は contacts.rep_* の説明
+                                                                 #   (1 倍ではパッドとドロップスクリューの硬さが 1 ms で解けない: k·dt²/I ≈ 2〜9)。
+                                                                 #   影響(P4b で測った): 8 倍(硬さと減衰を半分)にすると打弦の速さは 60 gf で +14 %、120 gf で +5 %、
+                                                                 #   400 gf 以上で +1〜2 %(弱い打鍵ほど、重いレバーを押し上げる分の損が効く)。32 倍では −1〜8 %。
+                                                                 #   レバーの動きは音の励振に使わない
+  # 見た目(論文に寸法なし。図 A.1 から目分量)
+  thickness_mm:        {value: 6.0, assumed: true}               # 腕の上下の太さ(上面 = Pr2 の上端)
+  depth_mm:            {value: 9.0, assumed: true}               # 幅の向き(ジャックの両側を挟む形を、1 枚の板で表す)
+  visual_depth_mm:     {value: 12.0, assumed: true}              # 見た目の厚み。ジャック(11 mm)より厚くして、横から見たとき手前に見えるように
+  rgba: [0.20, 0.45, 0.85, 1]                                    # 青(docs/parts_colors.md)
 
 hammer:
   mass_g:               {value: 11.74, assumed: false}           # 表 A.1 Hammer(シャンク + 頭 + ナックル)
@@ -126,7 +175,26 @@ regulation:
                     # 「ハンマーの高さ」= ハンマーと弦の距離(調整 2・5 と同じ言い方)。「中くらいの打鍵」= key.yaml の input.press_force(120 gf)。
                     # コードはバックチェックの面を法線の向きに動かして合わせる(backcheck.shift。調整 7 の「針金を曲げる」に当たる)。
                     #   捕まった位置 = 打弦のあと、ハンマーがバックチェックに触れたまま止まった(角速度が小さい状態が続いた)最初の位置
-  # 参考(P4b で使う): 2.3 節の調整 6 ドロップ 3.0 mm。
+  check_press_force_p4b_gf:
+    value: 400.0
+    assumed: true   # P4b で調整 7 を合わせる押す力。P4a は 120 gf(上の「中くらいの打鍵」)。P4b では 120 gf で跳ね返ったハンマーが
+                    #   レバーに受け止められ(repetition.damping の説明)、バックチェックまで下りないので合わせられない。
+                    #   400 gf は、確実に捕まるいちばん弱い力(60〜120 gf は捕まらない、200 gf は押し方で捕まったり捕まらなかったりする境目、
+                    #   400〜3000 gf は捕まる)
+  drop_mm:
+    value: 3.0
+    assumed: false  # 2.3 節の調整 6(原本で確認)「ジャックが外れたあと、レバーに載ったハンマーの高さ 3.0 mm」。
+                    # 「ハンマーの高さ」= ハンマーと弦の距離。測り方: ごくゆっくり(2 mm/s)押して最下点で止めたときの距離。
+                    # コードはドロップスクリューの高さ(Pg7 の Y)をシミュレーションで合わせる(調整 6 の「ねじを回す」)。
+                    # 論文は letoff 1.0 mm → drop 3.0 mm(2 mm 落ちる)。ここは letoff 2.0 mm(Nakamura)なので 1 mm 落ちる
+  # 調整 4(原本で確認)「レバーの高さ = ナックルの下のジャックと同じ」: コードがパッドの線(whippen.rep_pad_point の Y)を決める
+  rep_below_knuckle_mm:
+    value: 0.1
+    assumed: true   # 調整 4 の「同じ高さ」を、レバーがわずかに下(0.1 mm)になるように合わせる。理由: シミュレーションで同じ高さにすると、
+                    #   キャプスタンの接触のめり込み(約 0.04 mm)のぶんでナックルがレバーだけに載り、ジャックとの間にすき間ができた。
+                    #   強い押下(2000 gf 以上)でジャックがそのすき間を詰めてナックルを叩き(78 N)、ジャックが弾かれて早く外れ、打弦しなかった。
+                    #   レバーのばね(ナックルで 約 0.9 N)はハンマーの重さ(約 0.65 N)より強いので、同じ高さだとレバーがハンマーを持ち上げる。
+                    #   0.1 mm 下なら、休止のハンマーはジャックに載り、レバーはパッドに載る。調律師の目安の範囲かは未確認
 
 p2:
   # P2 だけの仮の沈み: エスケープメントがないので、鍵を 10 mm 沈めるとジャックがハンマーを弦に押し付けてしまう。
@@ -198,6 +266,44 @@ contacts:
       value: 0.010
       assumed: true   # 10 N·s/m。シャンクで見た等価質量 ≈ 13 g に対しほぼ臨界減衰(c·dt/m ≈ 0.8)
 
+  # P4b: レペティションレバー。ナックル ↔ レバーの上面(接触 10)は PyBullet の剛体の接触(別の multibody どうし。ジャック ↔ ナックルと同じ)。
+  #   ほかの 3 つは自前の「ばね + 減衰」(関節のトルク)。理由は action.py の先頭。
+  #   硬さの目安: レバーの支点まわりの慣性 I = 4.12E-06 kg·m²(表 A.1 から)。当たる点で見た等価質量 m = I / 腕² は
+  #   パッド Pr3(腕 37 mm)3.0 g、Pr4(腕 53 mm)1.5 g、Pr5(腕 56 mm)1.3 g → 1 ms で解ける硬さは 3.0、1.5、1.3 N/mm まで。
+  #   論文の 1 次の係数(7.1、7.0、16.7 N/mm)より柔らかすぎる(ドロップスクリューに当たったレバーが沈みすぎる)ので、
+  #   慣性を 16 倍にした(repetition.inertia_factor。ジャックと同じ倍率)。等価質量は 47、24、21 g。
+  rep_knuckle:
+    lateral_friction_coef: {value: 0.332, assumed: false}   # 表 A.8 接触 10(Pr2–Ph2)の A(動摩擦係数。原本で確認)。
+                                                            #   Bullet は 2 物体の積で効く: ハンマーのリンクは 0.177(接触 7)なので、レバーのリンクに
+                                                            #   0.332 / 0.177 = 1.876 を入れる(コードが計算する)
+    restitution_coef:      {value: 0.0, assumed: true}
+  rep_pad:
+    stiffness_N_per_mm:
+      value: 7.07
+      assumed: false  # 表 A.8 接触 6(Pw6–Pr3)f = 2.53E10·x³ − 9.89E6·x² + 7.07E3·x [N, m] の 1 次の係数(原本で確認)。線形にした。
+                      #   ばねの予圧 約 0.9 N で縮み 約 0.13 mm。k·dt²/m ≈ 0.15(等価質量 47 g)
+    damping_N_s_per_mm:
+      value: 0.020
+      assumed: true   # 20 N·s/m。減衰比 約 0.4、c·dt/m ≈ 0.43。論文の減衰係数 7.732 は式 (2.4) の形で、そのまま写せない
+  rep_jack:
+    stiffness_N_per_mm:
+      value: 6.96
+      assumed: false  # 表 A.8 接触 9(Pj5–Pr4)の 1 次の係数(原本で確認)。線形。ジャック(慣性 16 倍で等価質量 約 13 g)とレバー(24 g)の
+                      #   直列 約 8.4 g に対し k·dt²/m ≈ 0.83(< 1)
+    damping_N_s_per_mm:
+      value: 0.003
+      assumed: true   # 3 N·s/m。減衰比 約 0.2。最初の 6 N·s/m では、3000 gf で鍵が最下点にある間、ジャック・レバー・鍵が 1 ms ごとに
+                      #   向きを変えて揺れ(陽的な減衰の不安定。c·dt/m ≈ 0.7 に、鍵の前のフェルトとの組み合わせが加わる)、2 回打弦した。
+                      #   3 N·s/m(c·dt/m ≈ 0.36)で揺れが消えた
+  drop_screw:
+    stiffness_N_per_mm:
+      value: 12.0
+      assumed: true   # 表 A.8 接触 11(Pr5–Pg7)の 1 次の係数は 16.7 N/mm(原本で確認)。等価質量 21 g では k·dt²/m ≈ 0.8 で
+                      #   ぎりぎりなので、少し柔らかくした(k·dt²/m ≈ 0.57)。縮みの分はスクリューの高さをシミュレーションで合わせるときに吸収される
+    damping_N_s_per_mm:
+      value: 0.012
+      assumed: true   # 12 N·s/m。減衰比 約 0.38、c·dt/m ≈ 0.57
+
   # P4a: バックチェック(Pk6)↔ ハンマーの尾(Ph3)。自前の「ばね + 減衰 + 摩擦」(理由は action.py の先頭)
   backcheck_tail:
     stiffness_N_per_mm:
@@ -266,6 +372,12 @@ backcheck:
   wire_x_mm:       {value: -214.0, assumed: true}  # 針金の位置(鍵の座標の X)。鍵の上面から面の下端まで
   rgba:      [0.90, 0.25, 0.55, 1]                 # 赤紫(ほかの部品と見分ける。docs/parts_colors.md)
   wire_rgba: [0.75, 0.75, 0.78, 1]                 # 針金: キャプスタンと同じ金属の灰
+
+drop_screw:
+  # P4b: 見た目だけ(力は自前の計算)。ねじの先 = 円 Pg7(調整した高さ)。ハンマーのフレンジのレールから下がる
+  length_mm:   {value: 14.0, assumed: true}         # 先から上の見た目の長さ
+  depth_mm:    {value: 6.0, assumed: true}
+  rgba:        [0.95, 0.85, 0.20, 1]                # 黄(青のレバー・橙のジャックと見分ける。docs/parts_colors.md)
 
 letoff_button:
   # 見た目だけ(力は自前の計算)。ボタンの下面 = 調整した高さ。論文に寸法なし

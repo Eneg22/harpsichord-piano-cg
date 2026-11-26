@@ -1,4 +1,4 @@
-"""P4a GUI: ピアノの鍵 1 本 + アクション(エスケープメント + バックチェック)+ 弦(C4、A キー)。
+"""P4b GUI: ピアノの鍵 1 本 + アクション(エスケープメント + バックチェック + レペティションレバー)+ 弦(C4、A キー)。
 音は出さない(打弦はターミナルに出すだけ。音は P6)。
 
 実行:  .venv/bin/python -m src.physics.keyboard_gui --instrument piano [--single-process] [--seconds N] [--speed 1.0]
@@ -9,8 +9,8 @@
   --speed 0.1       10 倍のスローモーション(ハンマーの動きを見るとき)
   --mute            ピアノでは音を出さないので効果なし(音声のプロセスも起動しない。P6 で仮の音を足す)
 操作: A = 押す(押している間だけ)、↑↓ = 押す力を 1 段ずつ(30〜500 gf。P1 と同じ)、R = 休止位置へ。
-  P4a: 押したままのとき、跳ね返ったハンマーはバックチェック(赤紫)に捕まって止まる。
-  P4a の注意: 離しても、ジャックはナックルの下に戻れない(レペティションレバーは P4b)。もう一度弾くときは R で休止位置へ戻す。
+  P4b: 押したままのとき、跳ね返ったハンマーはバックチェック(赤紫)に捕まる(弱い打鍵ではレペティションレバー(青)に受け止められ、
+  弦から 約 3 mm で止まる)。離すと、レバーがハンマーを持ち上げてジャックがナックルの下に戻り、R を押さなくても続けて弾ける。
 ターミナル:
   ・打弦ごとに 1 行: 押してからの時間・速さ [m/s]・ジャックが外れた(最後にナックルに触れていた)ときの弦との距離・
     その押下で何回目か(2 回目以降 = 二度打ち)
@@ -18,10 +18,10 @@
     (GUI に文字を出すと描画を待つので出さない。docs/pybullet_notes.md 2 節)
   ・10 Hz で 1 行に上書き(端末の幅で切る。端末でないときは 1 秒ごとに改行): 押す力・押している/離している・前端の沈み・
     ハンマーの回転・弦とのすき間・ジャックの回転・打弦の回数・計算時間・遅れ
-終了時: tests/output/p4a/gui_summary.txt(打弦の数・計算時間)、gui_strikes.csv(打弦の時刻・速さ・外れたときの距離・捕まった位置)。
+終了時: tests/output/p4b/gui_summary.txt(打弦の数・計算時間)、gui_strikes.csv(打弦の時刻・速さ・外れたときの距離・捕まった位置)。
 
 画面: 鍵(木の色 + 白鍵の頭)、キャプスタン(灰)、バックチェック(赤紫、針金は灰)、ウィペン(紫)、ジャック(橙)、
-      レットオフボタン(青緑)、ハンマー(シャンク =
+      レペティションレバー(青)、ドロップスクリュー(黄)、レットオフボタン(青緑)、ハンマー(シャンク =
       濃い木、頭 = 生成り、ナックル = 黒)、弦(銀)、ハンマーの休み(焦げ茶)、レールとフェルト(P1 と同じ)。
       色の対応は docs/parts_colors.md。ジャックが外れる様子・バックチェックが受け止める様子は --view side(既定)と
       --speed 0.1 で見やすい。
@@ -45,13 +45,13 @@ from src.input.commands import GF, Action, KeyboardInput, KeyCommand
 from ..key import KEY_LINK, PROJECT_ROOT
 from ..key_gui import RESET_KEY, wait_until
 from ..pose_share import HEADER
-from .action import JACK_LINK, LINK, build_action
+from .action import JACK_LINK, LINK, REP_LINK, build_action
 
-OUT = PROJECT_ROOT / "tests" / "output" / "p4a"
+OUT = PROJECT_ROOT / "tests" / "output" / "p4b"
 PC_KEYS = ("a",)   # C4 だけ(CLAUDE.md の割り当て)
 # ↑↓ で選ぶ押す力 [gf]。DW(50 gf)の前後は細かく、強い側は粗く(P1 と同じ。ハプシコードの 10〜200 gf は変えない)
 FORCE_LEVELS_GF = (30, 40, 50, 60, 70, 80, 100, 120, 150, 200, 250, 300, 400, 500)
-N_POSE = 4         # 共有する関節の角度: 鍵、ウィペン、ジャック(ウィペンから)、ハンマー
+N_POSE = 5         # 共有する関節の角度: 鍵、ウィペン、ジャック(ウィペンから)、ハンマー、レペティションレバー(ウィペンから。P4b)
 PUBLISH_EVERY_S = 0.002
 RENDER_HZ = 60.0
 KEY_POLL_S = 0.002
@@ -75,8 +75,9 @@ def set_camera(act, view: str) -> None:
                                      cameraTargetPosition=[0.03, 0.0, pz + 0.07])
 
 
-def joint_angles(act) -> tuple[float, float, float, float]:
-    return act.key.joint_state()[0], act.whippen_state()[0], act.jack_state()[0], act.hammer_state()[0]
+def joint_angles(act) -> tuple[float, float, float, float, float]:
+    rep = act.rep_state()[0] if act.p4b else 0.0
+    return act.key.joint_state()[0], act.whippen_state()[0], act.jack_state()[0], act.hammer_state()[0], rep
 
 
 def set_angles(act, angles) -> None:
@@ -86,6 +87,8 @@ def set_angles(act, angles) -> None:
     if act.p3:
         p.resetJointState(act.whippen, JACK_LINK, angles[2], physicsClientId=cid)
     p.resetJointState(act.hammer, LINK, angles[3], physicsClientId=cid)
+    if act.p4b:
+        p.resetJointState(act.whippen, REP_LINK, angles[4], physicsClientId=cid)
 
 
 class StatusLine:
@@ -188,13 +191,15 @@ class PianoSession:
         step_us = recent.sum(axis=1).mean() * 1e6
         last = f"{self.strikes[-1][2]:.2f} m/s" if self.strikes else "-"
         jack = f" jack {self.act.jack_rot_deg():4.1f}°" if self.act.p3 else ""
+        if self.act.p4b:
+            jack += f" rep {self.act.rep_rot_deg():4.1f}°"
         return (f"{self.force_gf:3.0f} gf {'DOWN' if self.ki.down[0] else 'up  '} | dip {self.key.front_dip() * 1e3:5.2f} mm"
                 f" | hammer {self.act.hammer_rise_deg():5.1f}° gap {self.act.head_gap() * 1e3:5.1f} mm{jack}"
                 f" | strikes {len(self.strikes)} (last {last}) | {step_us:.0f} us lag {max(0.0, lag_s) * 1e3:.0f} ms")
 
     def report(self, mode: str, wall: float, extra: list[str] | None = None) -> list[str]:
         n2 = sum(1 for s in self.strikes if s[4] > 1)
-        L = [f"P4a piano GUI mode={mode} stop after {wall:.1f} s wall, sim {self.n * self.dt:.2f} s",
+        L = [f"P4b piano GUI mode={mode} stop after {wall:.1f} s wall, sim {self.n * self.dt:.2f} s",
              f"presses {self.n_press}, strikes {len(self.strikes)} (2nd+ in a press: {n2}), "
              f"key_bottom {self.ev.count(EventKind.KEY_BOTTOM)}, key_rest {self.ev.count(EventKind.KEY_REST)}"]
         if self.rows:
@@ -225,15 +230,16 @@ def auto_down(t: float) -> bool:
 
 
 def banner(force_gf: float, mode: str) -> str:
-    return (f"piano P4a: A = C4 (hold to press) | ↑↓ force {FORCE_LEVELS_GF[0]}..{FORCE_LEVELS_GF[-1]} gf "
+    return (f"piano P4b: A = C4 (hold to press) | ↑↓ force {FORCE_LEVELS_GF[0]}..{FORCE_LEVELS_GF[-1]} gf "
             f"(now {force_gf:.0f}) | R reset  [{mode}, no sound until P6; strikes are printed below]\n"
-            f"  note (P4a): while the key is held, the hammer is caught by the backcheck (magenta). After release the jack "
-            f"cannot get back under the knuckle (no repetition lever until P4b). Press R to bring the action back to rest.")
+            f"  note (P4b): while the key is held, the hammer is caught by the backcheck (magenta), or on soft blows held by "
+            f"the repetition lever (blue) about 3 mm below the string. After release the lever lifts the hammer, the jack "
+            f"returns under the knuckle, and the key can be played again without R.")
 
 
 # ====================================================================== 3 プロセス(物理の子プロセス)
 def physics_main(cfg: dict, pose_shared, in_conn, st_conn) -> None:
-    """物理のプロセス(spawn)。ハプシコードの keyboard_split.physics_main と同じ流れ。P4a も音声のプロセスを起動しない。"""
+    """物理のプロセス(spawn)。ハプシコードの keyboard_split.physics_main と同じ流れ。P4b も音声のプロセスを起動しない。"""
     signal.signal(signal.SIGINT, signal.SIG_IGN)   # 止めるのは描画からの合図だけ(keyboard_split と同じ理由)
     cid = p.connect(p.DIRECT)
     act, ap = build_action(cid, time_step=cfg["dt"])
@@ -246,7 +252,7 @@ def physics_main(cfg: dict, pose_shared, in_conn, st_conn) -> None:
         nonlocal count
         count += 1
         ang = joint_angles(act)
-        with pose_shared.get_lock():   # 最新の値だけ(pose_share.py と同じ並び: 回数, t_sim, t_wall, 角度 × 3)
+        with pose_shared.get_lock():   # 最新の値だけ(pose_share.py と同じ並び: 回数, t_sim, t_wall, 角度 × N_POSE)
             pose_shared[0], pose_shared[1], pose_shared[2] = float(count), t_sim, time.perf_counter()
             pose_shared[HEADER:HEADER + N_POSE] = ang
 

@@ -1,4 +1,4 @@
-"""P2・P3: ピアノのアクションの 2 次元の幾何(Hirschkorn 2004 付録 A)。PyBullet は使わない。
+"""P2〜P4b: ピアノのアクションの 2 次元の幾何(Hirschkorn 2004 付録 A)。PyBullet は使わない。
 
 ここでは論文の座標のまま計算する: X = 手前が正、Y = 上が正、角度は反時計回りが正。
   鍵の角度 θk(前端が上がる向きが正 = 論文の向き)。PyBullet の鍵の関節の角度は −θk(前端が下がる向きが正。P1 と同じ)。
@@ -127,6 +127,26 @@ class ActionGeometry:
     tail_c: np.ndarray = None          # Ph3(ハンマーの座標)
     tail_r: float = 0.0
     check_gap: float = 0.0             # 調整 7: 中くらいの打鍵で捕まる、ハンマーと弦の距離 [m]
+    # P4b: レペティションレバー(表 A.1・A.4・A.6、A.4 節)と、ドロップスクリュー(表 A.2 Pg7)
+    rep: Body2D = None                 # 質量の性質(レバーの座標 = 原点 Pw3)
+    rep_pivot: np.ndarray = None       # Pw3(ウィペンの座標)
+    rep_pad_line_p: np.ndarray = None  # Pw6(ウィペンの線。法線 (0, 1) = 上向き。レバーの後ろのパッド Pr3 が載る)
+    rep_pad_c: np.ndarray = None       # Pr3(レバーの円)
+    rep_pad_r: float = 0.0
+    rep_top_c: np.ndarray = None       # Pr2(複合形: 円弧 1.300〜1.571 rad + 両端から延びる接線。ナックルが載る)
+    rep_top_r: float = 0.0
+    rep_top_arc: tuple = (0.0, 0.0)    # 円弧の始まりと終わりの角度 [rad](+X から反時計回り)
+    rep_jack_c: np.ndarray = None      # Pr4(レバーの円。ジャックの右の側面 Pj5 が当たる)
+    rep_jack_r: float = 0.0
+    rep_screw_p: np.ndarray = None     # Pr5(レバーの線。ドロップスクリュー Pg7 が当たる)
+    rep_screw_n: np.ndarray = None
+    drop_screw_c: np.ndarray = None    # Pg7(地面の円。Y は論文の値。コードが調整 6 で合わせる)
+    drop_screw_r: float = 0.0
+    rep_spring_k: float = 0.0          # 式 (A.3) T = −k·(θr − θ0) [N·m/rad]
+    rep_spring_free: float = 0.0       # θ0 [rad]
+    rep_friction: float = 0.0          # 関節の動摩擦トルク [N·m](表 A.9)
+    drop: float = 0.0                  # 調整 6: レバーに載ったハンマーと弦の距離 [m]
+    rep_below: float = 0.0             # 調整 4: 休止でレバーの上面をナックルより下げる量 [m](action.yaml の説明)
 
 
 def load_geometry(key_spec: str | Path = KEY_SPEC, action_spec: str | Path = ACTION_SPEC) -> ActionGeometry:
@@ -164,6 +184,25 @@ def load_geometry(key_spec: str | Path = KEY_SPEC, action_spec: str | Path = ACT
         gravity=abs(k["sim"]["gravity"]),
         backcheck_p=v2(a["backcheck"]["point"]), backcheck_n=v2(a["backcheck"]["normal"]) / np.linalg.norm(a["backcheck"]["normal"]),
         tail_c=v2(h["tail_center"]), tail_r=h["tail_radius"], check_gap=reg["check_gap"],
+        **_rep_fields(a),
+    )
+
+
+def _rep_fields(a: dict) -> dict:
+    """P4b の値(仕様書に repetition がなければ空。P2〜P4a の仕様書でも読めるように)。"""
+    r = a.get("repetition")
+    if r is None:
+        return {}
+    return dict(
+        rep=Body2D(r["mass"], v2(r["com"]), r["inertia_cm"]), rep_pivot=v2(a["whippen"]["repetition_pivot"]),
+        rep_pad_line_p=v2(a["whippen"]["rep_pad_point"]), rep_pad_c=v2(r["pad_center"]), rep_pad_r=r["pad_radius"],
+        rep_top_c=v2(r["top_center"]), rep_top_r=r["top_radius"], rep_top_arc=tuple(r["top_arc"]),
+        rep_jack_c=v2(r["jack_stop_center"]), rep_jack_r=r["jack_stop_radius"],
+        rep_screw_p=v2(r["screw_point"]), rep_screw_n=v2(r["screw_normal"]) / np.linalg.norm(r["screw_normal"]),
+        drop_screw_c=v2(a["ground"]["drop_screw_center"]), drop_screw_r=a["ground"]["drop_screw_radius"],
+        rep_spring_k=r["spring_stiffness"], rep_spring_free=r["spring_free_angle"], rep_friction=r["friction_torque"],
+        drop=a["regulation"]["drop"],
+        rep_below=a["regulation"].get("rep_below_knuckle", 0.0),
     )
 
 
@@ -183,6 +222,7 @@ class Kinematics:
 
     def __init__(self, geo: ActionGeometry):
         self.g = geo
+        self.rep_rest: float | None = None   # P4b: 休止のレバーの角度(setup_action が決める。None = レバーなし)
         self.thk_rest = self._key_rest_angle()
         self.thj_rest = self._jack_rest_angle()
 
@@ -326,6 +366,67 @@ class Kinematics:
         (剛体。調整 7 の初期値。action.py がシミュレーションで仕上げる)。すき間は shift について 1 次(傾き −1)。"""
         return self.backcheck_gap(self.thk_at_dip(bottom_dip), self.thh_at_head_gap(check_gap), 0.0)
 
+    # ---------------------------------------------------------------- P4b: レペティションレバー
+    #   θr = レバーの角度(ウィペンから測る、反時計回りが正。論文の図 2.3)。反時計回り = レバーの前(+X)が上がる
+    def rep_frame(self, thw: float, thr: float) -> tuple[np.ndarray, float]:
+        """レバーの原点(地面の座標)と、地面から見たレバーの角度。"""
+        return self.g.whippen_pivot + rot(thw) @ self.g.rep_pivot, thw + thr
+
+    def rep_top_distance(self, q: np.ndarray) -> float:
+        """レバーの上の複合形(Pr2: 円弧 + 両端の接線)から点 q(レバーの座標)までの符号付きの距離(外 = 正)。"""
+        g = self.g
+        d = q - g.rep_top_c
+        a0, a1 = g.rep_top_arc
+        ang = math.atan2(d[1], d[0])
+        if a0 <= ang <= a1:
+            return float(math.hypot(d[0], d[1]) - g.rep_top_r)
+        a = a1 if ang > a1 else a0                      # 近い側の端の接線(端の法線 = その角度の向き)
+        return float(d @ np.array([math.cos(a), math.sin(a)]) - g.rep_top_r)
+
+    def rep_knuckle_gap(self, thr: float, thw: float, thh: float) -> float:
+        """レバーの上面(Pr2)とナックル(Ph2)のすき間 [m]。負 = 食い込み。"""
+        g = self.g
+        o, a = self.rep_frame(thw, thr)
+        q = rot(-a) @ (g.hammer_pivot + rot(thh) @ g.knuckle_c - o)
+        return self.rep_top_distance(q) - g.knuckle_r
+
+    def rep_pad_gap(self, thr: float, pad_y: float | None = None) -> float:
+        """レバーの後ろのパッド(Pr3 の円)とウィペンの線(Pw6、上向き)のすき間 [m](ウィペンの座標)。pad_y = 線の Y(調整 4)。"""
+        g = self.g
+        y = g.rep_pad_line_p[1] if pad_y is None else pad_y
+        return float((g.rep_pivot + rot(thr) @ g.rep_pad_c)[1] - y) - g.rep_pad_r
+
+    def rep_jack_gap(self, thj: float, thr: float) -> float:
+        """ジャックの右の側面(Pj5 の線、法線 +X)とレバーの円 Pr4 のすき間 [m](ウィペンの座標)。"""
+        g = self.g
+        c = g.rep_pivot + rot(thr) @ g.rep_jack_c
+        q = rot(-thj) @ (c - g.jack_pivot)              # ジャックの座標
+        return float(q[0] - g.jack_right_x) - g.rep_jack_r
+
+    def drop_screw_gap(self, thw: float, thr: float, screw_y: float) -> float:
+        """ドロップスクリュー(地面の円 Pg7、中心の Y = screw_y)とレバーの線 Pr5 のすき間 [m]。"""
+        g = self.g
+        o, a = self.rep_frame(thw, thr)
+        p5, n5 = o + rot(a) @ g.rep_screw_p, rot(a) @ g.rep_screw_n
+        return float((np.array([g.drop_screw_c[0], screw_y]) - p5) @ n5) - g.drop_screw_r
+
+    def rep_angle_on_knuckle(self, thw: float, thh: float, gap: float = 0.0) -> float:
+        """レバーの上面とナックルのすき間が gap になる θr(gap = 0 でちょうど触れる)。"""
+        return brentq(lambda tr: self.rep_knuckle_gap(tr, thw, thh) - gap, -0.5, 1.2)
+
+    def regulate_drop_screw(self, dy: float, drop: float, bottom_dip: float) -> tuple[float, float]:
+        """調整 6(剛体): 鍵が最下点で、レバーに載ったハンマーと弦の距離が drop になるドロップスクリューの Y [m] と、そのときの θr。"""
+        tb = self.thk_at_dip(bottom_dip)
+        thw = self.whippen_angle(tb, dy)
+        tr = self.rep_angle_on_knuckle(thw, self.thh_at_head_gap(drop))
+        g = self.g
+        return brentq(lambda y: self.drop_screw_gap(thw, tr, y), g.drop_screw_c[1] - 0.01, g.drop_screw_c[1] + 0.01), tr
+
+    def drop_engage_dip(self, dy: float, thr_rest: float, screw_y: float) -> float:
+        """ゆっくり押したとき、休止の θr のレバーがドロップスクリューに触れ始める前端の沈み [m]。"""
+        f = lambda dip: self.drop_screw_gap(self.whippen_angle(self.thk_at_dip(dip), dy), thr_rest, screw_y)
+        return brentq(f, 0.0, 0.012)
+
     # ---------------------------------------------------------------- 組み合わせ
     def pose(self, thk: float, dy: float = 0.0) -> Pose:
         thw = self.whippen_angle(thk, dy)
@@ -354,11 +455,16 @@ class Kinematics:
 
     # ---------------------------------------------------------------- 静的な釣り合い
     def potential(self, thk: float, dy: float, lead_mass: float = 0.0) -> float:
-        """重力の位置エネルギー [J](鍵 + 鉛 + ウィペン + ジャック + ハンマー)。"""
+        """重力の位置エネルギー [J](鍵 + 鉛 + ウィペン + ジャック + ハンマー。P4b はレバーも)。
+        P4b: 休止の近くではレバーはパッドに載ったまま(θr = rep_rest)ウィペンと一緒に動く(ドロップスクリューに触れるのは沈み 約 7 mm)。"""
         g = self.g
         ps = self.pose(thk, dy)
         o, a = self.jack_frame(ps.thw, ps.thj)
-        y = (g.key.mass * (rot(thk) @ g.key.com)[1]
+        rep = 0.0
+        if self.rep_rest is not None:
+            ro, ra = self.rep_frame(ps.thw, self.rep_rest)
+            rep = g.rep.mass * float((ro + rot(ra) @ g.rep.com)[1])
+        y = (rep + g.key.mass * (rot(thk) @ g.key.com)[1]
              + lead_mass * (rot(thk) @ g.lead_c)[1]
              + g.whippen.mass * (g.whippen_pivot + rot(ps.thw) @ g.whippen.com)[1]
              + g.jack.mass * (o + rot(a) @ g.jack.com)[1]
@@ -459,6 +565,15 @@ class ActionSetup:
     # P4a(剛体の計算)
     backcheck_shift: float = 0.0     # 調整 7 の初期値: 鍵の最下点で check_gap の位置に触れる面の移動量 [m]
     rest_check_gap: float = 0.0      # 休止時(論文の位置のまま)のハンマーの尾とバックチェックのすき間 [m]
+    # P4b(剛体の計算)
+    rep_rest: float = 0.0            # 休止のレバーの角度 θr(調整 4: レバーの上面がナックルに触れる = ジャックと同じ高さ)
+    rep_rest_paper: float = 0.0      # 論文の Pw6 のままのパッドで決まる θr
+    rep_knuckle_gap_paper: float = 0.0   # そのときのレバーの上面とナックルのすき間 [m]
+    rep_pad_y: float = 0.0           # 調整 4 で合わせたパッドの線(Pw6)の Y(ウィペンの座標)[m]
+    drop_screw_y: float = 0.0        # 調整 6 の初期値: 最下点でハンマーと弦の距離 = drop になるスクリューの中心の Y [m]
+    rep_bottom: float = 0.0          # そのときの θr
+    drop_engage_dip: float = 0.0     # ゆっくり押して、レバーがスクリューに触れ始める沈み [m]
+    rep_jack_gap_rest: float = 0.0   # 休止のジャックの右の側面と Pr4 のすき間 [m](ジャックが外れて回れる量)
 
 
 def s_dip_default() -> float:
@@ -466,9 +581,11 @@ def s_dip_default() -> float:
     return k["key"]["key_dip"]
 
 
-def setup_action(geo: ActionGeometry | None = None, key_dip: float | None = None
+def setup_action(geo: ActionGeometry | None = None, key_dip: float | None = None, repetition: bool = False
                  ) -> tuple[ActionGeometry, Kinematics, ActionSetup]:
-    """key_dip: P3 の鍵の沈み(フェルトに当たるまで)[m]。None なら key.yaml の値。"""
+    """key_dip: P3 の鍵の沈み(フェルトに当たるまで)[m]。None なら key.yaml の値。
+    repetition: P4b(レペティションレバーあり)。鉛の逆算にレバーの質量を入れ、レバーの休止の角度とドロップスクリューを決める。
+    False なら P2〜P4a と同じ値(レバーなし)。"""
     geo = geo or load_geometry()
     kin = Kinematics(geo)
     t0 = kin.thk_rest
@@ -476,6 +593,20 @@ def setup_action(geo: ActionGeometry | None = None, key_dip: float | None = None
     dy = kin.regulate_capstan()
     rest = kin.pose(t0, dy)
     p2_thk = kin.thk_at_head_gap(geo.letoff, dy)
+    rep = {}
+    if repetition:
+        # 調整 4: 休止でレバーの上面がナックルにちょうど触れる(= ナックルの下のジャックと同じ高さ)θr。パッドの線(Pw6)の Y をそれに合わせる。
+        #   キャプスタン(調整 2)のあとなので、ハンマーの休止の角度はジャックで決まったまま(レバーは触れるだけ)
+        #   ただし rep_below だけ下げる(ナックルはジャックに載り、レバーはパッドに載る。action.yaml の説明)
+        tr = kin.rep_angle_on_knuckle(rest.thw, rest.thh, geo.rep_below)
+        tr_paper = brentq(lambda t: kin.rep_pad_gap(t), -0.5, 1.2)
+        pad_y = float((geo.rep_pivot + rot(tr) @ geo.rep_pad_c)[1]) - geo.rep_pad_r
+        kin.rep_rest = tr
+        bottom_ = key_dip if key_dip is not None else s_dip_default()
+        sy, tr_b = kin.regulate_drop_screw(dy, geo.drop, bottom_)
+        rep = dict(rep_rest=tr, rep_rest_paper=tr_paper, rep_knuckle_gap_paper=kin.rep_knuckle_gap(tr_paper, rest.thw, rest.thh),
+                   rep_pad_y=pad_y, drop_screw_y=sy, rep_bottom=tr_b, drop_engage_dip=kin.drop_engage_dip(dy, tr, sy),
+                   rep_jack_gap_rest=kin.rep_jack_gap(rest.thj, tr))
     lead = kin.solve_lead(dy)
     o, a = kin.jack_frame(rest.thw)
     jack_right = float((o + rot(a) @ np.array([geo.jack_right_x, geo.jack_corner_c[1]]))[0])
@@ -494,6 +625,7 @@ def setup_action(geo: ActionGeometry | None = None, key_dip: float | None = None
         rest_gap=kin.rest_gap(rest.thh), jack_align=jack_right - knuckle_right,
         button_y=button_y, letoff_dip=letoff_dip, rest_toe_gap=button_y - kin.toe_top(rest.thw, rest.thj),
         backcheck_shift=kin.regulate_backcheck(geo.check_gap, bottom), rest_check_gap=kin.backcheck_gap(t0, rest.thh),
+        **rep,
     )
 
 
@@ -513,4 +645,11 @@ if __name__ == "__main__":
           f"+ contacts {b0['friction_contact'] / gf:.1f}) gf; N capstan {b0['n_capstan']:.3f} N, knuckle {b0['n_knuckle']:.3f} N")
     print(f"P4a backcheck: rest gap (paper position) {s.rest_check_gap * 1e3:.2f} mm; shift for {geo.check_gap * 1e3:.1f} mm "
           f"at key bottom {s.backcheck_shift * 1e3:+.3f} mm (along the face normal)")
+    if geo.rep is not None:
+        _, _, r = setup_action(repetition=True)
+        print(f"P4b repetition: rest θr {r.rep_rest:.4f} rad (paper pad {r.rep_rest_paper:.4f}: lever top "
+              f"{r.rep_knuckle_gap_paper * 1e3:.2f} mm below knuckle) -> pad Y {r.rep_pad_y * 1e3:.2f} mm "
+              f"(paper {geo.rep_pad_line_p[1] * 1e3:.2f}); drop screw Y {r.drop_screw_y * 1e3:.2f} mm (paper {geo.drop_screw_c[1] * 1e3:.2f}), "
+              f"θr at bottom {r.rep_bottom:.4f}, engages at dip {r.drop_engage_dip * 1e3:.2f} mm; jack-Pr4 gap {r.rep_jack_gap_rest * 1e3:.2f} mm; "
+              f"lead {r.lead_mass * 1e3:+.2f} g -> DW {r.balance['dw'] / gf:.1f} UW {r.balance['uw'] / gf:.1f} gf")
     print(f"lead {s.lead_mass * 1e3:+.2f} g -> DW {b['dw'] / gf:.1f} UW {b['uw'] / gf:.1f} gf; ratio head/front {b['dhead'] / b['dfront']:.2f}")
