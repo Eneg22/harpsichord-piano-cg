@@ -1,5 +1,8 @@
 """P2 ヘッドレステスト: ピアノのアクション(1鍵、C4、ハンマー直結)。
 
+P3 以降: 既定の組み立ては P3(エスケープメント)になった。このテストは build_action(stage="p2") で P2 の組み立て
+(ジャックをウィペンに固定、仮の沈み)を使うので、判定と数値は P2 のときのまま。
+
 pytest:    .venv/bin/python -m pytest tests/test_piano_action_p2.py -s
 単体実行:  .venv/bin/python tests/test_piano_action_p2.py      (数値の要約・CSV・グラフ。2〜3 分)
 出力:      tests/output/p2/
@@ -57,7 +60,7 @@ REST_HAMMER_DEG = 0.5        # 休止に戻ったときのハンマーの角度�
 
 def make(time_step: float | None = None) -> tuple[int, PianoAction]:
     cid = p.connect(p.DIRECT)
-    act, _ = build_action(cid, time_step=time_step)
+    act, _ = build_action(cid, time_step=time_step, stage="p2")
     act.settle()
     return cid, act
 
@@ -384,7 +387,7 @@ def write_outputs() -> None:
         "== assembly (Hirschkorn 2004 App. A; see spec/piano/action.yaml)",
         f"key rest tilt {math.degrees(-act.ap.kin.thk_rest):.3f} deg (front up); jack fixed at {math.degrees(st.rest.thj):.2f} deg "
         f"from whippen; rest pose (geometry) whippen {math.degrees(st.rest.thw):.3f} hammer {math.degrees(st.rest.thh):.3f} deg; "
-        f"(PyBullet settled) whippen {math.degrees(rest_settled[1]):.3f} hammer {math.degrees(rest_settled[2]):.3f} deg",
+        f"(PyBullet settled) whippen {math.degrees(rest_settled[1]):.3f} hammer {math.degrees(rest_settled[3]):.3f} deg",
         f"blow distance: raw {st.blow_distance_raw * 1e3:.2f} mm -> regulated {st.blow_distance * 1e3:.2f} mm "
         f"(capstan {st.capstan_dy * 1e3:+.3f} mm); shank above hammer rest {st.rest_gap * 1e3:.2f} mm; "
         f"jack right side - knuckle right edge {st.jack_align * 1e3:+.2f} mm",

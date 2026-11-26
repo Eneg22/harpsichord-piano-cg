@@ -1,4 +1,4 @@
-"""P2 GUI: ピアノの鍵 1 本 + アクション + 弦(C4、A キー)。音は出さない(打弦はターミナルに出すだけ。音は P6)。
+"""P3 GUI: ピアノの鍵 1 本 + アクション(エスケープメント)+ 弦(C4、A キー)。音は出さない(打弦はターミナルに出すだけ。音は P6)。
 
 実行:  .venv/bin/python -m src.physics.keyboard_gui --instrument piano [--single-process] [--seconds N] [--speed 1.0]
                                                    [--view side|front] [--auto scale] [--log-keys] [--dt 0.001]
@@ -6,22 +6,29 @@
   --single-process  比較用: 1 つのプロセスで GUI 接続の物理を進める
   --auto            キーの代わりに「0.3 s 押す → 0.4 s 離す」を繰り返す(--auto の値は何でもよい。動作確認用)
   --speed 0.1       10 倍のスローモーション(ハンマーの動きを見るとき)
-  --mute            ピアノの P2 では音を出さないので効果なし(音声のプロセスも起動しない。P6 で仮の音を足す)
+  --mute            ピアノでは音を出さないので効果なし(音声のプロセスも起動しない。P6 で仮の音を足す)
 操作: A = 押す(押している間だけ)、↑↓ = 押す力を 1 段ずつ(30〜500 gf。P1 と同じ)、R = 休止位置へ。
+  P3 の注意: ジャックが外れたあとハンマーはハンマーの休みに落ち、鍵は前が重いので最下点から戻らない
+  (レペティションレバー・バックチェックは P4)。もう一度弾くときは R で休止位置へ戻す。
 ターミナル:
-  ・打弦ごとに 1 行: 押してからの時間・速さ [m/s]・その押下で何回目か(2 回目以降 = 二度打ち。P2 はバックチェックがない)
+  ・打弦ごとに 1 行: 押してからの時間・速さ [m/s]・ジャックが外れた(最後にナックルに触れていた)ときの弦との距離・
+    その押下で何回目か(2 回目以降 = 二度打ち)
     (GUI に文字を出すと描画を待つので出さない。docs/pybullet_notes.md 2 節)
-  ・10 Hz で 1 行に上書き: 押す力・押している/離している・前端の沈み・ハンマーの回転・弦とのすき間・打弦の回数・計算時間・遅れ
-終了時: tests/output/p2/gui_summary.txt(打弦の数・計算時間)、gui_strikes.csv(打弦の時刻・速さ)。
+  ・10 Hz で 1 行に上書き(端末の幅で切る。端末でないときは 1 秒ごとに改行): 押す力・押している/離している・前端の沈み・
+    ハンマーの回転・弦とのすき間・ジャックの回転・打弦の回数・計算時間・遅れ
+終了時: tests/output/p3/gui_summary.txt(打弦の数・計算時間)、gui_strikes.csv(打弦の時刻・速さ・外れたときの距離)。
 
-画面: 鍵(木の色 + 白鍵の頭)、キャプスタン(灰)、ウィペン(紫)、ジャック(橙)、ハンマー(シャンク = 濃い木、頭 = 生成り、
-      ナックル = 黒)、弦(銀)、ハンマーの休み(焦げ茶)、レールとフェルト(P1 と同じ)。色の対応は docs/parts_colors.md。
+画面: 鍵(木の色 + 白鍵の頭)、キャプスタン(灰)、ウィペン(紫)、ジャック(橙)、レットオフボタン(青緑)、ハンマー(シャンク =
+      濃い木、頭 = 生成り、ナックル = 黒)、弦(銀)、ハンマーの休み(焦げ茶)、レールとフェルト(P1 と同じ)。
+      色の対応は docs/parts_colors.md。ジャックが外れる様子は --view side(既定)と --speed 0.1 で見やすい。
 """
 from __future__ import annotations
 
 import csv
 import multiprocessing as mp
+import shutil
 import signal
+import sys
 import time
 
 import numpy as np
@@ -34,13 +41,13 @@ from src.input.commands import GF, Action, KeyboardInput, KeyCommand
 from ..key import KEY_LINK, PROJECT_ROOT
 from ..key_gui import RESET_KEY, wait_until
 from ..pose_share import HEADER
-from .action import LINK, build_action
+from .action import JACK_LINK, LINK, build_action
 
-OUT = PROJECT_ROOT / "tests" / "output" / "p2"
+OUT = PROJECT_ROOT / "tests" / "output" / "p3"
 PC_KEYS = ("a",)   # C4 だけ(CLAUDE.md の割り当て)
 # ↑↓ で選ぶ押す力 [gf]。DW(50 gf)の前後は細かく、強い側は粗く(P1 と同じ。ハプシコードの 10〜200 gf は変えない)
 FORCE_LEVELS_GF = (30, 40, 50, 60, 70, 80, 100, 120, 150, 200, 250, 300, 400, 500)
-N_POSE = 3         # 共有する関節の角度: 鍵、ウィペン、ハンマー
+N_POSE = 4         # 共有する関節の角度: 鍵、ウィペン、ジャック(ウィペンから)、ハンマー
 PUBLISH_EVERY_S = 0.002
 RENDER_HZ = 60.0
 KEY_POLL_S = 0.002
@@ -64,15 +71,50 @@ def set_camera(act, view: str) -> None:
                                      cameraTargetPosition=[0.03, 0.0, pz + 0.07])
 
 
-def joint_angles(act) -> tuple[float, float, float]:
-    return act.key.joint_state()[0], act.whippen_state()[0], act.hammer_state()[0]
+def joint_angles(act) -> tuple[float, float, float, float]:
+    return act.key.joint_state()[0], act.whippen_state()[0], act.jack_state()[0], act.hammer_state()[0]
 
 
 def set_angles(act, angles) -> None:
     cid = act.cid
     p.resetJointState(act.key.body, KEY_LINK, angles[0], physicsClientId=cid)
     p.resetJointState(act.whippen, LINK, angles[1], physicsClientId=cid)
-    p.resetJointState(act.hammer, LINK, angles[2], physicsClientId=cid)
+    if act.p3:
+        p.resetJointState(act.whippen, JACK_LINK, angles[2], physicsClientId=cid)
+    p.resetJointState(act.hammer, LINK, angles[3], physicsClientId=cid)
+
+
+class StatusLine:
+    r"""ターミナルの 1 行の状態表示。
+
+    P2 の不具合: 先頭の \r と 150 文字の詰め物で上書きしていた。端末の幅が 150 文字より狭いと行が折り返し、
+    \r は折り返した最後の行の先頭にしか戻らないので、表示がつながって流れた。
+    直し方: 端末の幅 − 1 で切り、\r で行頭へ戻ってから書き、\x1b[K(行末まで消す)で前の表示の残りを消す。
+    端末でない(ファイルへの書き出しなど)ときは、1 秒ごとに改行して出す。"""
+
+    def __init__(self):
+        self.tty = sys.stdout.isatty()
+        self._last = -1e9
+        self.shown = False
+
+    def write(self, text: str) -> None:
+        if self.tty:
+            cols = shutil.get_terminal_size((100, 20)).columns
+            sys.stdout.write("\r" + text[:max(20, cols - 1)] + "\x1b[K")
+            sys.stdout.flush()
+            self.shown = True
+        else:
+            now = time.monotonic()
+            if now - self._last >= 1.0:
+                print(text, flush=True)
+                self._last = now
+
+    def line(self, text: str) -> None:
+        """状態の行を消してから 1 行を出す(打弦の表示など)。次の write で状態の行を描き直す。"""
+        if self.tty and self.shown:
+            sys.stdout.write("\r\x1b[K")
+        print(text, flush=True)
+        self.shown = False
 
 
 # ====================================================================== 物理側(1 プロセス・3 プロセスで共通)
@@ -92,7 +134,8 @@ class PianoSession:
         self.n_press = 0
         self.t_press = 0.0            # 最後に押した時刻(シミュレーション)
         self.n_in_press = 0           # 最後に押してからの打弦の回数
-        self.strikes: list[tuple] = []   # (t_sim, 押してからの時間, 速さ, 押下の番号, その押下で何回目)
+        self.strikes: list[tuple] = []   # (t_sim, 押してからの時間, 速さ, 押下の番号, その押下で何回目, 外れたときの弦との距離)
+        self.out = StatusLine()
 
     def apply(self, cmd: KeyCommand) -> None:
         if self.ki.apply(cmd) and cmd.action == Action.PRESS:
@@ -119,24 +162,30 @@ class PianoSession:
         if s is not None:
             self.n_in_press += 1
             t = self.n * self.dt
-            self.strikes.append((t, t - self.t_press, s.speed, self.n_press, self.n_in_press))
+            self.strikes.append((t, t - self.t_press, s.speed, self.n_press, self.n_in_press, s.free_gap))
             tag = "" if self.n_in_press == 1 else f"  <- {self.n_in_press}. strike in this press (bounce)"
-            # 打弦ごとに 1 行(上書きの状態表示の行を改行で終わらせてから)
-            print(f"\n[strike] {s.speed:5.2f} m/s  {(t - self.t_press) * 1e3:5.0f} ms after press "
-                  f"(force {self.ki.strength_gf[0]:.0f} gf){tag}", flush=True)
+            if s.free_gap is None:
+                rel = ""
+            elif s.jack_at_strike:
+                rel = f" | jack still under knuckle at strike ({s.free_gap * 1e3:+.1f} mm)"
+            else:
+                rel = f" | jack released at {s.free_gap * 1e3:.1f} mm from string"
+            # 打弦ごとに 1 行(上書きの状態表示の行を消してから)
+            self.out.line(f"[strike] {s.speed:5.2f} m/s  {(t - self.t_press) * 1e3:5.0f} ms after press "
+                          f"(force {self.ki.strength_gf[0]:.0f} gf){rel}{tag}")
 
     def status(self, lag_s: float) -> str:
         recent = np.array(self.rows[-1000:]) if self.rows else np.zeros((1, 3))
         step_us = recent.sum(axis=1).mean() * 1e6
         last = f"{self.strikes[-1][2]:.2f} m/s" if self.strikes else "-"
-        return (f"\rforce {self.force_gf:3.0f} gf | {'DOWN' if self.ki.down[0] else 'up  '} | "
-                f"dip {self.key.front_dip() * 1e3:5.2f} mm | hammer {self.act.hammer_rise_deg():5.1f} deg, "
-                f"gap {self.act.head_gap() * 1e3:5.1f} mm | strikes {len(self.strikes)} (last {last})"
-                f" | step {step_us:.0f} us  lag {max(0.0, lag_s) * 1e3:.0f} ms")
+        jack = f" jack {self.act.jack_rot_deg():4.1f}°" if self.act.p3 else ""
+        return (f"{self.force_gf:3.0f} gf {'DOWN' if self.ki.down[0] else 'up  '} | dip {self.key.front_dip() * 1e3:5.2f} mm"
+                f" | hammer {self.act.hammer_rise_deg():5.1f}° gap {self.act.head_gap() * 1e3:5.1f} mm{jack}"
+                f" | strikes {len(self.strikes)} (last {last}) | {step_us:.0f} us lag {max(0.0, lag_s) * 1e3:.0f} ms")
 
     def report(self, mode: str, wall: float, extra: list[str] | None = None) -> list[str]:
         n2 = sum(1 for s in self.strikes if s[4] > 1)
-        L = [f"P2 piano GUI mode={mode} stop after {wall:.1f} s wall, sim {self.n * self.dt:.2f} s",
+        L = [f"P3 piano GUI mode={mode} stop after {wall:.1f} s wall, sim {self.n * self.dt:.2f} s",
              f"presses {self.n_press}, strikes {len(self.strikes)} (2nd+ in a press: {n2}), "
              f"key_bottom {self.ev.count(EventKind.KEY_BOTTOM)}, key_rest {self.ev.count(EventKind.KEY_REST)}"]
         if self.rows:
@@ -152,9 +201,9 @@ class PianoSession:
         (OUT / "gui_summary.txt").write_text("\n".join(L) + "\n")
         with open(OUT / "gui_strikes.csv", "w", newline="") as fh:
             w = csv.writer(fh)
-            w.writerow(["t_sim_s", "ms_after_press", "speed_m_s", "press", "strike_in_press"])
-            for t, dtp, v, k, i in self.strikes:
-                w.writerow([f"{t:.3f}", f"{dtp * 1e3:.0f}", f"{v:.3f}", k, i])
+            w.writerow(["t_sim_s", "ms_after_press", "speed_m_s", "press", "strike_in_press", "jack_release_gap_mm"])
+            for t, dtp, v, k, i, fg in self.strikes:
+                w.writerow([f"{t:.3f}", f"{dtp * 1e3:.0f}", f"{v:.3f}", k, i, "" if fg is None else f"{fg * 1e3:.2f}"])
         L.append(f"-> {OUT / 'gui_summary.txt'}, {OUT / 'gui_strikes.csv'}")
         return L
 
@@ -164,13 +213,15 @@ def auto_down(t: float) -> bool:
 
 
 def banner(force_gf: float, mode: str) -> str:
-    return (f"piano P2: A = C4 (hold to press) | ↑↓ force {FORCE_LEVELS_GF[0]}..{FORCE_LEVELS_GF[-1]} gf "
-            f"(now {force_gf:.0f}) | R reset  [{mode}, no sound in P2; strikes are printed below]")
+    return (f"piano P3: A = C4 (hold to press) | ↑↓ force {FORCE_LEVELS_GF[0]}..{FORCE_LEVELS_GF[-1]} gf "
+            f"(now {force_gf:.0f}) | R reset  [{mode}, no sound until P6; strikes are printed below]\n"
+            f"  note (P3): after the jack escapes, the hammer drops onto the hammer rest and the key stays down "
+            f"(no repetition lever / backcheck until P4). Press R to bring the action back to rest.")
 
 
 # ====================================================================== 3 プロセス(物理の子プロセス)
 def physics_main(cfg: dict, pose_shared, in_conn, st_conn) -> None:
-    """物理のプロセス(spawn)。ハプシコードの keyboard_split.physics_main と同じ流れ。P2 は音声のプロセスを起動しない。"""
+    """物理のプロセス(spawn)。ハプシコードの keyboard_split.physics_main と同じ流れ。P3 も音声のプロセスを起動しない。"""
     signal.signal(signal.SIGINT, signal.SIG_IGN)   # 止めるのは描画からの合図だけ(keyboard_split と同じ理由)
     cid = p.connect(p.DIRECT)
     act, ap = build_action(cid, time_step=cfg["dt"])
@@ -205,7 +256,7 @@ def physics_main(cfg: dict, pose_shared, in_conn, st_conn) -> None:
                     s.ki.default_gf = msg[1]
                 elif msg[0] == "reset":
                     s.reset()
-                    print("\n[R] reset to rest", flush=True)
+                    s.out.line("[R] reset to rest")
                 elif msg[0] == "stop":
                     reason, stop = msg[1], True
         except EOFError:
@@ -217,7 +268,7 @@ def physics_main(cfg: dict, pose_shared, in_conn, st_conn) -> None:
             publish(s.n * dt)
         if s.n % every_disp == 0:
             lag = (time.perf_counter() - t_start) - s.n * dt / cfg["speed"]
-            print(f"{s.status(lag):<150.150}", end="", flush=True)
+            s.out.write(s.status(lag))
         wait_until(t_start + s.n * dt / cfg["speed"])
     wall = time.perf_counter() - t_start
     p.disconnect(cid)
@@ -384,7 +435,7 @@ def run_single(args) -> None:
                     s.apply(cmd)
             if keys.get(RESET_KEY, 0) & p.KEY_WAS_TRIGGERED:
                 s.reset()
-                print("\n[R] reset to rest", flush=True)
+                s.out.line("[R] reset to rest")
             for code, sign in ((p.B3G_UP_ARROW, +1), (p.B3G_DOWN_ARROW, -1)):
                 if keys.get(code, 0) & p.KEY_WAS_TRIGGERED:
                     s.force_gf = step_force(s.force_gf, sign)
@@ -392,7 +443,7 @@ def run_single(args) -> None:
             s.tick()
             if s.n % max(1, round(0.1 / dt)) == 0:
                 lag = (time.perf_counter() - t_start) - s.n * dt / args.speed
-                print(f"{s.status(lag):<150.150}", end="", flush=True)
+                s.out.write(s.status(lag))
             if args.seconds and time.perf_counter() - t_start >= args.seconds:
                 reason = f"--seconds {args.seconds:g}"
                 break

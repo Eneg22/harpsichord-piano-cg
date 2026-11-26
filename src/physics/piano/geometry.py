@@ -1,4 +1,4 @@
-"""P2: ピアノのアクションの 2 次元の幾何(Hirschkorn 2004 付録 A)。PyBullet は使わない。
+"""P2・P3: ピアノのアクションの 2 次元の幾何(Hirschkorn 2004 付録 A)。PyBullet は使わない。
 
 ここでは論文の座標のまま計算する: X = 手前が正、Y = 上が正、角度は反時計回りが正。
   鍵の角度 θk(前端が上がる向きが正 = 論文の向き)。PyBullet の鍵の関節の角度は −θk(前端が下がる向きが正。P1 と同じ)。
@@ -6,7 +6,8 @@
 
 なぜ PyBullet と別に幾何を解くか:
   ・論文の表には休止時の角度がない。接触の幾何(どこが何に載っているか)から休止の姿勢を決める必要がある
-  ・調整(キャプスタンの高さ、P2 の仮の沈み)と、鉛の逆算(静的な釣り合い)を、シミュレーションを回さずに求めたい
+  ・調整(キャプスタンの高さ、P2 の仮の沈み、P3 のレットオフボタンの高さ)と、鉛の逆算(静的な釣り合い)を、
+    シミュレーションを回さずに求めたい(P3 のボタンは、ここで求めた値を action.py がシミュレーションで仕上げる)
   ・PyBullet で組んだ結果をこの計算と比べて、組み立ての間違い(点の取り違えなど)に気づける
 接触の硬さ(フェルトの縮み)はここでは無視する(剛体どうしがちょうど接する位置)。
 """
@@ -97,6 +98,9 @@ class ActionGeometry:
     jack_pad_r: float
     jack_toe_c: np.ndarray       # Pj3
     jack_toe_r: float
+    jack_spring: float           # ジャックのばね(一定トルク、論文の反時計回りが正)[N·m](A.4 節)
+    jack_friction: float         # ジャックの関節の動摩擦トルク [N·m](表 A.9)
+    button_p: np.ndarray         # Pg6(レットオフボタンの下面の線。Y は論文の値。P3 はコードが調整する)
     # ハンマー
     hammer: Body2D
     knuckle_c: np.ndarray        # Ph2
@@ -140,6 +144,7 @@ def load_geometry(key_spec: str | Path = KEY_SPEC, action_spec: str | Path = ACT
         jack_corner_c=v2(j["top_corner_center"]), jack_corner_r=j["top_corner_radius"],
         jack_right_x=j["right_side_x"], jack_pad_c=v2(j["rest_pad_center"]), jack_pad_r=j["rest_pad_radius"],
         jack_toe_c=v2(j["toe_center"]), jack_toe_r=j["toe_radius"],
+        jack_spring=j["spring_torque"], jack_friction=j["friction_torque"], button_p=v2(g["letoff_button"]),
         hammer=Body2D(h["mass"], v2(h["com"]), h["inertia_cm"]),
         knuckle_c=v2(h["knuckle_center"]), knuckle_r=h["knuckle_radius"],
         strike_c=v2(h["strike_center"]), strike_r=h["strike_radius"],
@@ -251,6 +256,45 @@ class Kinematics:
     def thk_at_dip(self, dip: float) -> float:
         """前端の沈みが dip になる θk。"""
         return brentq(lambda t: self.dip(t) - dip, self.thk_rest - 0.2, self.thk_rest + 0.05)
+
+    # ---------------------------------------------------------------- P3: ジャックのつま先とレットオフボタン
+    def toe_top(self, thw: float, thj: float) -> float:
+        """ジャックのつま先(Pj3 の円)の上端の高さ Y [m](地面の座標)。ボタンの下面がこの高さになると触れる。"""
+        o, a = self.jack_frame(thw, thj)
+        return float((o + rot(a) @ self.g.jack_toe_c)[1]) + self.g.jack_toe_r
+
+    def quasi_static(self, thk: float, dy: float, button_y: float) -> Pose:
+        """ごくゆっくり押したときの姿勢(剛体、摩擦なし)。つま先がボタンに届くまでジャックは休止の角度、
+        届いたら「つま先の上端 = ボタンの下面」になるようジャックが回る(論文の時計回り = 頭が手前へ)。
+        ハンマーはナックルがジャックの上(上面・角の丸み・左の側面)に載る角度。"""
+        thw = self.whippen_angle(thk, dy)
+        thj = self.thj_rest
+        if self.toe_top(thw, thj) > button_y:
+            thj = brentq(lambda tj: self.toe_top(thw, tj) - button_y, thj - 0.3, thj)
+        return Pose(thk, thw, thj, self.hammer_angle(thw, thj), dy)
+
+    def static_letoff(self, dy: float, button_y: float, bottom_dip: float, n: int = 400) -> tuple[float, float]:
+        """ごくゆっくり押して鍵の沈みが bottom_dip に届くまでの、ハンマーと弦の距離の最小値 [m] と、そのときの沈み [m]。
+
+        ナックルはジャックの角の丸み(半径 1 mm)を回り込みながら下がるので、「外れる瞬間」は角度ではなく
+        「ハンマーが弦に一番近づいたところ」で決める(その先は、鍵を沈めてもハンマーが下がる)。"""
+        tb = self.thk_at_dip(bottom_dip)
+        best = (math.inf, 0.0)
+        for t in np.linspace(self.thk_rest, tb, n):
+            try:
+                gap = self.head_gap(self.quasi_static(float(t), dy, button_y).thh)
+            except ValueError:   # ナックルがジャックの左の側面より下へ落ちた(もう載っていない)。この先は見ない
+                break
+            if gap < best[0]:
+                best = (gap, self.dip(float(t)))
+        return best
+
+    def regulate_button(self, dy: float, letoff: float, bottom_dip: float) -> float:
+        """静的なレットオフが letoff になるボタンの下面の高さ Y [m](論文 2.3 節の調整 5)。剛体の計算(フェルトの縮みなし)。"""
+        ps = self.pose(self.thk_rest, dy)
+        y0 = self.toe_top(ps.thw, ps.thj)   # 休止のつま先の上端(これより下には置けない)
+        # ボタンを高くするほど遅く外れる(レットオフが小さくなる)。上限 = 鍵の最下点でもまだ外れない高さの目安
+        return brentq(lambda y: self.static_letoff(dy, y, bottom_dip, n=200)[0] - letoff, y0 + 0.004, y0 + 0.010)
 
     # ---------------------------------------------------------------- 組み合わせ
     def pose(self, thk: float, dy: float = 0.0) -> Pose:
@@ -378,9 +422,20 @@ class ActionSetup:
     balance_no_lead: dict
     rest_gap: float            # 休止時のシャンクとハンマーの休みのすき間 [m]
     jack_align: float          # ジャックの右側 − ナックルの右端(X)[m](調整 3 の確かめ)
+    # P3(剛体の計算。action.py がシミュレーションで仕上げる前の値)
+    button_y: float = 0.0      # 静的なレットオフが letoff になるボタンの下面の高さ Y [m]
+    letoff_dip: float = 0.0    # そのときの、外れる(ハンマーが一番近づく)鍵の沈み [m]
+    rest_toe_gap: float = 0.0  # 休止時のつま先とボタンのすき間 [m]
 
 
-def setup_action(geo: ActionGeometry | None = None) -> tuple[ActionGeometry, Kinematics, ActionSetup]:
+def s_dip_default() -> float:
+    k, _ = load_spec(KEY_SPEC)
+    return k["key"]["key_dip"]
+
+
+def setup_action(geo: ActionGeometry | None = None, key_dip: float | None = None
+                 ) -> tuple[ActionGeometry, Kinematics, ActionSetup]:
+    """key_dip: P3 の鍵の沈み(フェルトに当たるまで)[m]。None なら key.yaml の値。"""
     geo = geo or load_geometry()
     kin = Kinematics(geo)
     t0 = kin.thk_rest
@@ -392,6 +447,9 @@ def setup_action(geo: ActionGeometry | None = None) -> tuple[ActionGeometry, Kin
     o, a = kin.jack_frame(rest.thw)
     jack_right = float((o + rot(a) @ np.array([geo.jack_right_x, geo.jack_corner_c[1]]))[0])
     knuckle_right = float((geo.hammer_pivot + rot(rest.thh) @ geo.knuckle_c)[0]) + geo.knuckle_r
+    bottom = key_dip if key_dip is not None else s_dip_default()
+    button_y = kin.regulate_button(dy, geo.letoff, bottom)
+    _, letoff_dip = kin.static_letoff(dy, button_y, bottom)
     # 論文の座標のままの、前端がフェルトに当たるまでの沈み(鍵の下面の線 Y = 0 と Pg4 の円)
     front_gap = line_circle_gap(np.array([geo.front_felt_c[0], 0.0]), np.array([0.0, -1.0]), np.zeros(2), t0,
                                 geo.front_felt_c, geo.front_felt_r)
@@ -401,6 +459,7 @@ def setup_action(geo: ActionGeometry | None = None) -> tuple[ActionGeometry, Kin
         p2_thk=p2_thk, p2_dip=kin.dip(p2_thk), lead_mass=lead,
         balance=kin.balance(dy, lead), balance_no_lead=kin.balance(dy, 0.0),
         rest_gap=kin.rest_gap(rest.thh), jack_align=jack_right - knuckle_right,
+        button_y=button_y, letoff_dip=letoff_dip, rest_toe_gap=button_y - kin.toe_top(rest.thw, rest.thj),
     )
 
 
@@ -413,6 +472,8 @@ if __name__ == "__main__":
     print(f"capstan dy {s.capstan_dy * 1e3:+.3f} mm -> blow {s.blow_distance * 1e3:.2f} mm; rest pose θw {math.degrees(s.rest.thw):.2f} "
           f"θh {math.degrees(s.rest.thh):.2f} deg; shank-rest gap {s.rest_gap * 1e3:.2f} mm; jack align {s.jack_align * 1e3:+.2f} mm")
     print(f"P2 dip (gap {geo.letoff * 1e3:.1f} mm) {s.p2_dip * 1e3:.3f} mm")
+    print(f"P3 button Y {s.button_y * 1e3:.3f} mm (paper Pg6 {geo.button_p[1] * 1e3:.1f}), letoff dip {s.letoff_dip * 1e3:.3f} mm, "
+          f"rest toe gap {s.rest_toe_gap * 1e3:.2f} mm")
     b0, b = s.balance_no_lead, s.balance
     print(f"no lead: DW {b0['dw'] / gf:.1f} UW {b0['uw'] / gf:.1f} (BW {b0['bw'] / gf:.1f}, Fr joints {b0['friction_joint'] / gf:.1f} "
           f"+ contacts {b0['friction_contact'] / gf:.1f}) gf; N capstan {b0['n_capstan']:.3f} N, knuckle {b0['n_knuckle']:.3f} N")

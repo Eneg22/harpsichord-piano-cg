@@ -1,4 +1,4 @@
-# ピアノ アクション(1鍵・C4)機構仕様書 — P2(ハンマー直結)
+# ピアノ アクション(1鍵・C4)機構仕様書 — P3(エスケープメント)。P2(ハンマー直結)の値も残す(P2 のテスト用)
 #
 # 単位: 長さ mm / 質量 g / 力 gf / 慣性 g·cm² / トルク N·mm / 時間 s。キー名の末尾が単位(src/physics/units.py)。
 # 出典: Hirschkorn (2004) "Dynamic Model of a Piano Action Mechanism" 付録 A(Boston GP-178 の鍵 52 の実測)。
@@ -15,8 +15,11 @@
 # PyBullet: x = −X、z = Y + sim.pivot_height(key.yaml)、y = 鍵の幅の向き(論文の紙面の手前向き)。回転軸はすべて y。
 #   ウィペン・ハンマーの関節の角度 = 論文の角度(y 軸まわりの正の回転 = 論文の反時計回り)。鍵だけは前端が下がる向きを正(P1 のまま)。
 #
-# P2 で作るもの: 鍵(key.yaml)・ウィペン・ジャック(ウィペンに固定)・ハンマー・弦・ハンマーの休み(レスト)。
-# 作らないもの: エスケープメント(P3。ボタン Pg6、ジャックのばね)、バックチェックとレペティションレバー(P4)、ダンパー(P5)。
+# P2 で作ったもの: 鍵(key.yaml)・ウィペン・ジャック(ウィペンに固定)・ハンマー・弦・ハンマーの休み(レスト)。
+# P3 で足すもの: ジャックをウィペンに回転ジョイントでつなぐ(支点 Pw2)。ジャックのばね、ジャックの止め(Pw4–Pj4)、
+#   レットオフボタン(Pg6–Pj3)。鍵の沈みを 10.0 mm に戻す。
+# 作らないもの: バックチェックとレペティションレバー(P4)、ダンパー(P5)。
+# コードは stage = "p3"(既定)/ "p2" で組み立て方を切り替える(src/physics/piano/action.py)。
 
 ground:
   whippen_pivot_mm:      {value: [-181.0, 52.8], assumed: false}   # 表 A.2 Pg2(ピン)
@@ -24,7 +27,9 @@ ground:
   string_point_mm:       {value: [-219.6, 170.6], assumed: false}  # 表 A.2 Pg9(線。法線 (0, −1) = 下向きの面 = 弦の下面。論文では動かない剛体)
   hammer_rest_center_mm: {value: [-192.1, 76.6], assumed: false}   # 表 A.2 Pg8(円。ハンマーの休み = ハンマーレール)
   hammer_rest_radius_mm: {value: 5.0, assumed: false}              # 表 A.2 Pg8 の半径
-  letoff_button_mm:      {value: [-58.0, 64.0], assumed: false}    # 表 A.2 Pg6(線、法線 (0, −1))。P3 で使う(P2 では使わない)
+  letoff_button_mm:      {value: [-58.0, 64.0], assumed: false}    # 表 A.2 Pg6(線、法線 (0, −1) = 下向きの面。ジャックのつま先 Pj3 が当たる)。
+                                                                   #   X はそのまま使う。Y(高さ)は使わない: コードが regulation.letoff に合うよう決める
+                                                                   #   (論文 2.3 節の調整 5 と同じ。論文の Y = 64.0 のままだとこの組み立てではレットオフ 約 12 mm)
 
 whippen:
   mass_g:              {value: 11.96, assumed: false}            # 表 A.1 Whippen
@@ -42,7 +47,7 @@ whippen:
   rgba: [0.55, 0.35, 0.65, 1]                                    # 紫(docs/parts_colors.md)
 
 jack:
-  # P2 ではウィペンに固定する(休止の角度のまま)。P3 で回転 + ばね(論文 A.4 節: 0.0042 N·m のほぼ一定のばね)にする。
+  # P2: ウィペンに固定(休止の角度のまま)。P3: ウィペンに回転ジョイント(支点 Pw2)+ 一定トルクのばね + 止め + 関節の摩擦。
   mass_g:               {value: 2.65, assumed: false}            # 表 A.1 Jack
   com_mm:               {value: [0.8, 19.5], assumed: false}     # 表 A.1
   inertia_cm_g_cm2:     {value: 7.78, assumed: false}            # 表 A.1 7.78E-07 kg·m²
@@ -51,9 +56,21 @@ jack:
   right_side_x_mm:      {value: 3.1, assumed: false}             # 表 A.5 Pj5(線、法線 (1, 0)。ジャックの右の側面)
   rest_pad_center_mm:   {value: [-9.7, 30.0], assumed: false}    # 表 A.5 Pj4(円。ウィペンの止め Pw4 に当たる)
   rest_pad_radius_mm:   {value: 5.0, assumed: false}             # 表 A.5 Pj4 の半径
-  toe_center_mm:        {value: [24.7, -5.0], assumed: false}    # 表 A.5 Pj3(円、半径 2.1。ボタンに当たるつま先)。P3 で使う。P2 は見た目だけ
+  toe_center_mm:        {value: [24.7, -5.0], assumed: false}    # 表 A.5 Pj3(円、半径 2.1。レットオフボタンに当たるつま先)
   toe_radius_mm:        {value: 2.1, assumed: false}
-  spring_torque_Nmm:    {value: 4.2, assumed: false}             # A.4 節(0.0042 N·m、ほぼ一定)。P3 で使う
+  spring_torque_Nmm:    {value: 4.2, assumed: false}             # A.4 節「ほぼ一定 0.0042 N·m」(原本で確認)。向き = ジャックの頭を奥(−X)へ、
+                                                                 #   パッド Pj4 を止め Pw4 に押し付ける向き(論文の反時計回り)
+  friction_torque_Nmm:  {value: 0.397, assumed: false}           # 表 A.9 Jack A = 0.000397 N·m(動摩擦トルク。原本で確認)
+  inertia_factor_coef:  {value: 16.0, assumed: true}             # 慣性の水増しの倍率(支点まわりの慣性を 16 倍。質量と重心はそのまま)。
+                                                                 #   理由: 止めとボタンを硬くするため(contacts.jack_stop・letoff_button)。1 倍のままだと 1 ms で解ける
+                                                                 #   硬さは止め 1.8 N/mm、ボタン 2.9 N/mm まで。それでは
+                                                                 #   ・強く押すと、ナックルの摩擦がジャックを止めの側へ 2° 以上押し込み、つま先がボタンに届かず
+                                                                 #     外れなかった(ハンマーが弦に押し付けられた。1 回の押下で 3〜4 回打弦)
+                                                                 #   ・ボタンが柔らかいと、ナックルの摩擦に勝つ力が出るまでつま先が深く入り、2000 gf 以上で
+                                                                 #     ジャックが外れる前にハンマーが弦に届いた
+                                                                 #   影響: 打弦の速さは倍率 1〜32 で 3 % 以内(tests/test_piano_action_p3.py の p3_inertia.csv)。
+                                                                 #   ジャックの回る動きは音の励振には使わない
+  visual_depth_mm:      {value: 11.0, assumed: true}             # 見た目だけ。ウィペン(10 mm)より 1 mm 厚くして、横から見たとき重なっても見えるように
   collision_height_mm:  {value: 20.0, assumed: true}             # 衝突形状にする上端からの長さ(ナックルに当たる部分だけ。下は見た目だけ)
   depth_mm:             {value: 10.0, assumed: true}             # 幅の向きの厚み。論文に値なし
   rgba: [0.95, 0.55, 0.10, 1]                                    # 橙(docs/parts_colors.md)
@@ -79,7 +96,7 @@ hammer:
   knuckle_rgba: [0.20, 0.20, 0.20, 1]                            # ナックル(革): 黒に近い灰
 
 regulation:
-  # 調整値(論文 2.3 節は Steinway の手順で調整した、とある)。P2 のコードは blow_distance と letoff を使う。
+  # 調整値(論文 2.3 節は Steinway の手順で調整した、とある)。コードは blow_distance と letoff を使う。
   blow_distance_mm:
     value: 46.5
     assumed: true   # 打弦距離(休止時のハンマーと弦の距離)。Nakamura "Grand action set up" の目安 46〜47 mm の中央。
@@ -87,15 +104,26 @@ regulation:
                     # コードはキャプスタンの高さを変えてこの値に合わせる(調整 2 と同じやり方。変えた量は報告に出す)。
   letoff_mm:
     value: 2.0
-    assumed: true   # レットオフ(ジャックが外れるときのハンマーと弦の距離)。Nakamura の目安。
-                    # Hirschkorn 2.3 節の調整 5 は 1.0 mm。P2 では「仮の沈み」を決めるのに使う(ジャックは外れない)
+    assumed: true   # レットオフ(ジャックが外れるときのハンマーと弦の距離)。Nakamura の目安 2 mm を使う。
+                    # 静的なレットオフ = 鍵をごくゆっくり押したとき、ハンマーが弦に一番近づいた距離(その後ナックルがジャックの角を
+                    #   回り込んで下がる)。コードはレットオフボタンの高さでこの値に合わせる(2.3 節の調整 5 と同じやり方)。
+                    # P2 では「仮の沈み」を決めるのに使う(ジャックは外れない)
+  letoff_hirschkorn_mm:
+    value: 1.0
+    assumed: false  # 参考: Hirschkorn 2.3 節の調整 5「ハンマーの高さ 1.0 mm でジャックが外れる」(原本で確認)。コードは使わない
+  aftertouch_mm:
+    value: 1.5
+    assumed: true   # 参考(目安): Nakamura。ジャックが外れて(静的なレットオフ)から鍵が止まるまでの、鍵の前端の移動。
+                    # コードは合わせない(沈み 10.0 mm とレットオフ 2.0 mm から決まる)。テストが測って比べる
+  # 鍵の沈みは key.yaml の key_dip(10.0 mm、Hirschkorn 2.3 節の調整 1)。P3 は中くらいの力(key.yaml の input)で押して
+  #   止まったときにこの沈みになるよう、フロントレールのフェルトの位置をコードが決める(調整 1 と同じやり方)。
   # 参考(P4 で使う): 2.3 節の調整 6 ドロップ 3.0 mm、調整 7 バックチェック 15.0 mm(中くらいの打鍵で)。
 
 p2:
   # P2 だけの仮の沈み: エスケープメントがないので、鍵を 10 mm 沈めるとジャックがハンマーを弦に押し付けてしまう。
   # 代わりに「ジャックに乗ったハンマーが弦の letoff (2 mm) 手前で止まる沈み」まで沈めて止める。値はコードが求める
   # (geometry.py の p2_dip。key.yaml の input.press_force で押して止まったときの沈み)。
-  # P3 で 10 mm に戻す(key.yaml の key_dip)。コードは regulation.letoff をハンマーと弦の距離として使う(ここに数値は書かない)。
+  # P3 では使わない(10 mm に戻す = key.yaml の key_dip)。コードは regulation.letoff をハンマーと弦の距離として使う(ここに数値は書かない)。
   {}
 
 lead:
@@ -118,8 +146,8 @@ contacts:
     lateral_friction_coef: {value: 0.167, assumed: false}   # 表 A.8 接触 1(Pk3–Pw5)の A(動摩擦係数)
     restitution_coef:      {value: 0.0, assumed: true}      # 布と革。跳ねない(ハプシコードの鍵 → ジャックと同じ)
   knuckle_jack:
-    lateral_friction_coef: {value: 0.177, assumed: false}   # 表 A.8 接触 7(Pj2–Ph2)の A
-    restitution_coef:      {value: 0.0, assumed: true}
+    lateral_friction_coef: {value: 0.177, assumed: false}   # 表 A.8 接触 7(Pj2–Ph2)の A(原本で確認)。P3 もこの剛体の接触のまま
+    restitution_coef:      {value: 0.0, assumed: true}      #   (P3 ではジャックが自分のリンク = ウィペンの子の回転ジョイントになる。接触は効く)
   # 自前の「ばね + 減衰」(PyBullet の衝突に任せない)。食い込み d から F = k·d + c·ḋ(F ≥ 0)を毎ステップ計算し、関節のトルクで与える。
   hammer_string:
     stiffness_N_per_mm:
@@ -131,6 +159,28 @@ contacts:
       value: 0.0025
       assumed: true   # 2.5 N·s/m。減衰比 ζ = c / (2√(k·m)) ≈ 0.2(跳ね返りの速さの比が 0.5 前後になる見込み)。c·dt/m ≈ 0.33(< 1)。
                       # 論文は接触 12 の減衰を「跳ね返りの速さがほぼ正しくなるよう」繰り返し調整した(D = 0.175 s/m)。値はなし
+  # P3: ジャックの止めとレットオフボタン。どちらも自前の「ばね + 減衰」(理由は action.py の先頭)。
+  #   硬さの目安: ジャックの支点まわりの慣性 I = 1.79E-06 kg·m²(表 A.1 から)。当たる点で見た等価質量 m = I / 腕² は
+  #   止め(腕 約 31 mm)1.8 g、つま先(腕 約 25 mm)2.9 g → 1 ms で解ける硬さは k < m/dt² = 1.8 N/mm、2.9 N/mm。
+  #   論文の接触はどちらもこれより硬い。そこでジャックの慣性を 16 倍にした(jack.inertia_factor)。等価質量は
+  #   止め 29.8 g、つま先 45.8 g になる。
+  jack_stop:
+    stiffness_N_per_mm:
+      value: 16.0
+      assumed: true   # k·dt²/m ≈ 0.54。表 A.8 接触 5(Pw4–Pj4)は f = 5.28E9·x³ − 7.54E5·x² + 4.42E3·x [N, m](原本で確認)。
+                      #   割線の傾きは縮み 1 mm で 約 9 N/mm、1.5 mm で 約 15 N/mm → その範囲の線形の値にした
+    damping_N_s_per_mm:
+      value: 0.0175
+      assumed: true   # 17.5 N·s/m。減衰比 約 0.4、c·dt/m ≈ 0.59(< 1)。論文の減衰係数 5.781 は式 (2.4) の形で、そのまま写せない
+  letoff_button:
+    stiffness_N_per_mm:
+      value: 30.0
+      assumed: true   # k·dt²/m ≈ 0.65。表 A.8 接触 8(Pj3–Pg6)は f = 7.46E10·x³ − 2.29E7·x² + 1.32E4·x [N, m](原本で確認)。
+                      #   割線の傾きは縮み 0.5 mm で 約 20 N/mm、1 mm で 約 65 N/mm。縮みの分はボタンの高さを
+                      #   シミュレーションで合わせるときに吸収される。10 N/mm では 2000 gf 以上で外れが打弦に間に合わなかった
+    damping_N_s_per_mm:
+      value: 0.030
+      assumed: true   # 30 N·s/m。減衰比 約 0.4、c·dt/m ≈ 0.65(< 1)
   hammer_rest:
     stiffness_N_per_mm:
       value: 2.39
@@ -144,3 +194,10 @@ string:
   length_mm:    {value: 120.0, assumed: true}  # 見た目の長さ(実物は 約 0.6 m。画面に収まる長さだけ描く)
   rgba: [0.80, 0.80, 0.85, 1]                  # 銀(ハプシコードの弦と同じ)
   rest_rail_rgba: [0.35, 0.25, 0.20, 1]        # ハンマーの休み(レール)。焦げ茶
+
+letoff_button:
+  # 見た目だけ(力は自前の計算)。ボタンの下面 = 調整した高さ。論文に寸法なし
+  size_mm:     {value: [8.0, 5.0], assumed: true}   # (X, Y) の大きさ
+  depth_mm:    {value: 10.0, assumed: true}
+  rgba:        [0.10, 0.65, 0.75, 1]                # 青緑(橙のジャックと見分ける。docs/parts_colors.md)
+  rail_rgba:   [0.35, 0.25, 0.20, 1]                # ボタンを吊るすレール(レットオフレール)。焦げ茶
