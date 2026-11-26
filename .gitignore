@@ -13,4 +13,4 @@ reference/**/*.mp3
 
 # 生成物(テストや解析の出力)
 tests/output/
-analysis/output/
+analysis/output/reference/papers/
