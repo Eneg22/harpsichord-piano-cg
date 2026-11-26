@@ -1,6 +1,9 @@
-"""P2〜P4b: ピアノのアクション(1鍵、C4)。鍵 → キャプスタン → ウィペン → ジャック(+ レペティションレバー)→ ハンマー → 弦。
+"""P2〜P5: ピアノのアクション(1鍵、C4)。鍵 → キャプスタン → ウィペン → ジャック(+ レペティションレバー)→ ハンマー → 弦。
+P5 で、鍵の後端 → ダンパー(アンダーレバー + 頭)→ 弦、とサステインペダルのリフトレールを足す(src/physics/piano/damper.py)。
 
 stage(組み立て方):
+  "p5"        P4b + ダンパーとサステインペダル。GUI と P5 のテストが使う。既定(load_action・build_action)は今までどおり "p4b"
+              (P1〜P4b のテストの前提を変えないため)
   "p4b"(既定) P4a + レペティションレバー。ジャックが外れたあと、落ちてくるハンマーをレバーが受け(ドロップ)、
               離すとバックチェックから外れたハンマーを持ち上げて、ジャックがナックルの下に戻れるようにする
   "p4a"       P3 + バックチェック。P4a のテストが使う。弦で跳ね返って落ちてくるハンマーの尾(円 Ph3)を、鍵の後ろの面(線 Pk6)で受け止める
@@ -72,6 +75,7 @@ import pybullet as p
 from ..key import KEY_LINK, KeyAddon, SimParams
 from ..units import load_spec
 from .geometry import ACTION_SPEC, KEY_SPEC, ActionGeometry, ActionSetup, Kinematics, load_geometry, rot, rot_d, setup_action
+from .damper import Damper, DamperEvent, DamperLog, DamperParams, load_damper
 from .key import Y_TO_Y_AXIS, Balance, PianoKey, PianoKeyParams, front_arm, front_comp, h2l, head_addon, make_geom
 
 LINK = 0                  # ウィペン・ハンマーの回転するリンクの番号(= ジョイント番号)
@@ -79,9 +83,10 @@ JACK_LINK = 1             # P3: ジャックのリンク(ウィペンの multibo
 REP_LINK = 2              # P4b: レペティションレバーのリンク(ウィペンの multibody の中。ジャックと兄弟)
 # 衝突の組み合わせ(setCollisionFilterGroupMask): 鍵 ↔ ウィペン(キャプスタン ↔ ヒール)、ジャック ↔ ハンマー(ナックル)だけ
 GROUP_KEY, GROUP_WHIPPEN, GROUP_HAMMER, GROUP_JACK, GROUP_REP = 1, 2, 4, 8, 16
-STAGES = ("p2", "p3", "p4a", "p4b")
-ESCAPEMENT_STAGES = ("p3", "p4a", "p4b")   # ジャックが回転ジョイント(エスケープメントあり)
-BACKCHECK_STAGES = ("p4a", "p4b")
+STAGES = ("p2", "p3", "p4a", "p4b", "p5")
+ESCAPEMENT_STAGES = ("p3", "p4a", "p4b", "p5")   # ジャックが回転ジョイント(エスケープメントあり)
+BACKCHECK_STAGES = ("p4a", "p4b", "p5")
+REPETITION_STAGES = ("p4b", "p5")
 # 「捕まった」の判定: 打弦で弦から離れたあと、バックチェックに触れたまま、ハンマーの角速度がこれ未満のステップが CHECK_STEPS 続いた。
 #   位置 = その最初のステップの、ハンマーと弦の距離。ゆるい判定(0.5 rad/s・5 ms)にすると、当たった衝撃で鍵が 約 0.5 mm 押し戻されて
 #   沈み直す間の「折り返し点」を拾い、落ち着く位置と 2 mm ほど違った(鍵が沈み直すと、バックチェックがハンマーを押し上げる)
@@ -154,6 +159,8 @@ class ActionParams:
     drop_screw_y_geo: float = 0.0
     drop_sim: float = 0.0      # 合わせたあとの、ゆっくり押して最下点で止めたときのハンマーと弦の距離 [m]
     drop_iters: tuple = ()
+    # P5: ダンパー(damper.py の DamperParams。None = ダンパーなし)
+    dmp: DamperParams | None = None
 
     @property
     def escapement(self) -> bool:
@@ -165,7 +172,11 @@ class ActionParams:
 
     @property
     def repetition(self) -> bool:
-        return self.stage == "p4b"
+        return self.stage in REPETITION_STAGES
+
+    @property
+    def damper(self) -> bool:
+        return self.dmp is not None
 
 
 def friction_peak(a: float, b1: float, b2: float) -> float:
@@ -181,7 +192,8 @@ def _load_action_geom(key_spec: str, action_spec: str, time_step: float | None, 
     ks, _ = load_spec(key_spec)
     acs, _ = load_spec(action_spec)
     # P4b だけレバーを入れて幾何を解く(鉛の逆算にレバーの質量が入る)。P2〜P4a は今までと同じ値
-    geo, kin, st = setup_action(load_geometry(key_spec, action_spec), key_dip=ks["key"]["key_dip"], repetition=stage == "p4b")
+    geo, kin, st = setup_action(load_geometry(key_spec, action_spec), key_dip=ks["key"]["key_dip"],
+                              repetition=stage in REPETITION_STAGES)
     sim = SimParams(time_step=ks["sim"]["time_step"] if time_step is None else time_step,
                     gravity=ks["sim"]["gravity"], pivot_height=ks["sim"]["pivot_height"])
     lx, lz = h2l(geo.lead_c)
@@ -218,7 +230,8 @@ def _load_action_geom(key_spec: str, action_spec: str, time_step: float | None, 
                         bc_mus=friction_peak(c["backcheck_tail"]["friction_kinetic"], c["backcheck_tail"]["friction_B1"],
                                              c["backcheck_tail"]["friction_B2"]),
                         bc_shift=st.backcheck_shift, bc_shift_geo=st.backcheck_shift,
-                        **({} if stage != "p4b" else dict(
+                        dmp=load_damper(kin, ks, acs) if stage == "p5" else None,
+                        **({} if stage not in REPETITION_STAGES else dict(
                             rep_inertia_factor=acs["repetition"]["inertia_factor"], rep_c=acs["repetition"]["damping"],
                             rp_k=c["rep_pad"]["stiffness"], rp_c=c["rep_pad"]["damping"],
                             rj_k=c["rep_jack"]["stiffness"], rj_c=c["rep_jack"]["damping"],
@@ -310,7 +323,9 @@ class PianoAction:
         kp = ap.pk.key
         g = abs(ap.sim.gravity)
         extra = st.balance["bw"] * front_arm(kp) - kp.return_moment(g)
-        pk = replace(ap.pk, extra_visuals=self._backcheck_visuals()) if self.p4a else ap.pk
+        self.p5 = ap.damper              # ダンパーとペダルあり(P5)
+        extra_vis = (self._backcheck_visuals() if self.p4a else ()) + (self._damper_felt_visual() if self.p5 else ())
+        pk = replace(ap.pk, extra_visuals=extra_vis) if extra_vis else ap.pk
         self.key = PianoKey(pk, ap.sim, client, pivot_xy=pivot_xy, extra_return_moment=extra)
         px, py, pz = self.key.pivot_world
         self.origin = (px, py, pz)
@@ -326,6 +341,8 @@ class PianoAction:
             self._build_drop_screw()
         self._set_contacts()
         self._prep_p3_constants()
+        self.damper = Damper(ap.dmp, client, self.origin) if self.p5 else None
+        self.new_damper: DamperEvent | None = None   # P5: このステップで頭が弦から離れた / 触れた(after_step が設定)
         # P4a の摩擦の上限に使う、支点まわりの慣性(ハンマーは論文の値、鍵は鉛・頭の板を含む合成)
         self.hammer_iyy_pivot = geo.hammer.inertia_about(np.zeros(2))
         self.key_iyy_pivot = self.key.inertia_about_pivot()
@@ -817,6 +834,18 @@ class PianoAction:
             tau_w += (qx - owx) * fy - (qy - owy) * fx
         return tau_w, tau_j, tau_r
 
+    # ------------------------------------------------------------------ P5: ダンパー
+    def _damper_felt_visual(self) -> tuple:
+        """鍵の後端の上のフェルト(アンダーレバーを押す)の見た目(鍵のリンクに付ける。接触の円の上半分を箱で)。"""
+        dp = self.ap.dmp
+        kf = dp.spec["key_felt"]
+        (x, y), r = dp.key_felt_c, dp.key_felt_r
+        return ((tuple(kf["rgba"]), (0.003, 0.006, r / 2), tuple(l3((x, y + r / 2))), (0.0, 0.0, 0.0, 1.0)),)
+
+    def set_pedal(self, on: bool) -> bool:
+        """P5: サステインペダルを踏む(True)/ 離す。状態が変わったら True(ログは damper.log に残る)。"""
+        return self.damper.set_pedal(on, self.t) if self.p5 else False
+
     # ------------------------------------------------------------------ P4a: バックチェック
     def _backcheck_visuals(self) -> tuple:
         """鍵のリンクに付ける見た目(PianoKeyParams.extra_visuals の形)。フェルトの面(傾いた箱)と針金。
@@ -961,6 +990,14 @@ class PianoAction:
             tw2, tj2, tr = self._rep_torques(thw, ww, thj, wj, thr, wr)
             p.setJointMotorControlArray(self.whippen, [LINK, JACK_LINK, REP_LINK], p.TORQUE_CONTROL,
                                         forces=[tw + tw2, tj + tj2, tr], physicsClientId=self.cid)
+            if self.p5:
+                # ダンパー: 鍵の後端のフェルトがアンダーレバーを押す反作用を、鍵へ外力で(バックチェックと同じ)
+                ka, kw = self.key.joint_state()
+                out = self.damper.apply(-ka, -kw, self.dt)
+                if out is not None:
+                    (fx, fy), q = out
+                    p.applyExternalForce(self.key.body, KEY_LINK, [-fx, 0.0, fy], self._world(q), p.WORLD_FRAME,
+                                         physicsClientId=self.cid)
         elif self.p3:
             (thw, ww, _, _), (thj, wj, _, _) = p.getJointStates(self.whippen, [LINK, JACK_LINK], physicsClientId=self.cid)
             tw, tj = self._jack_torques(thw, ww, thj, wj)
@@ -991,6 +1028,14 @@ class PianoAction:
         self.new_check = None
         if self.p4a:
             self._update_check(om, -d)
+        self.new_damper = None
+        if self.p5:
+            kind = self.damper.after_step(self.t)
+            if kind is not None:
+                v = self.damper.speed_prev if kind == "touch" else self.damper.head_speed()
+                e = DamperEvent(self.t, kind, self.key.front_dip(), -d, v)
+                self.damper.log.events.append(e)
+                self.new_damper = e
         return s
 
     def _update_check(self, om: float, gap: float) -> None:
@@ -1030,6 +1075,8 @@ class PianoAction:
         if self.p4b:
             p.resetJointState(self.whippen, REP_LINK, self.rep_rest, 0.0, physicsClientId=cid)
         p.resetJointState(self.hammer, LINK, th, 0.0, physicsClientId=cid)
+        if self.p5:
+            self.damper.reset()
         self.log.in_contact = False
         self.on_jack = True
         self._last_on = (None, None)
@@ -1052,8 +1099,12 @@ class PianoAction:
                           self.hammer_state()[0])
         if self.p4b:
             self.rep_rest = self.rep_state()[0]
+        if self.p5:
+            self.damper.rest_phi = self.damper.state()[0]   # ペダルを離した状態で(settle はペダルを離して呼ぶ)
         self.reset_to_rest()
         self.log = StrikeLog()
+        if self.p5:
+            self.damper.log = DamperLog()   # settle の間の離れた・触れた(角度 0 から落ち着くまで)は捨てる
         self.t = 0.0
 
     # ------------------------------------------------------------------ 測定用

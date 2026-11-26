@@ -74,3 +74,36 @@ class KeyboardInput:
 
     def pressed_keys(self) -> list[int]:
         return [k for k in range(self.n_keys) if self.down[k]]
+
+
+# ====================================================================== P5: ペダル
+class PedalAction(str, Enum):
+    DOWN = "down"   # 踏む
+    UP = "up"       # 離す
+
+
+@dataclass(frozen=True, slots=True)
+class PedalCommand:
+    """ペダルを踏む / 離す。入力元(PC キーボードのスペース、将来の MIDI の CC64)はこの形にする。
+    今はオンとオフだけ(半分だけ踏む「ハーフペダル」は扱わない)。"""
+    action: PedalAction
+    pedal: str = "sustain"       # ペダルの種類(今はサステインだけ)
+    t: float = 0.0
+    source: str = ""
+
+
+class PedalInput:
+    """ペダルの状態。鍵と同じく、踏んだ / 離した の通知(PedalCommand)だけで状態を変える(キーリピートに頼らない)。"""
+
+    def __init__(self):
+        self.down = False
+        self.log: list[PedalCommand] = []
+
+    def apply(self, cmd: PedalCommand) -> bool:
+        """状態が変わったら True(踏んだままもう一度踏む等は無視)。"""
+        want = cmd.action == PedalAction.DOWN
+        if want == self.down:
+            return False
+        self.down = want
+        self.log.append(cmd)
+        return True

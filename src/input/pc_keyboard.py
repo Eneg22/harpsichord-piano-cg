@@ -1,4 +1,5 @@
 """H6: PC キーボード(pybullet の GUI のキー通知)を入力元にする。A W S E D F T G Y H U J K → 鍵 0〜12。
+P5: スペース → サステインペダル(PcPedalSource)。
 
 H1 で作った方式(KeyLatch)を鍵ごとに使う: KEY_IS_DOWN は OS のキーリピートの影響を受けることがあるので見ない。
 KEY_WAS_TRIGGERED(押した)と KEY_WAS_RELEASED(離した)の通知だけで状態を切り替える。
@@ -12,7 +13,7 @@ from __future__ import annotations
 
 import pybullet as p
 
-from .commands import Action, KeyCommand
+from .commands import Action, KeyCommand, PedalAction, PedalCommand
 
 FLAG_NAMES = ((p.KEY_WAS_TRIGGERED, "TRIG"), (p.KEY_IS_DOWN, "DOWN"), (p.KEY_WAS_RELEASED, "REL"))
 
@@ -86,3 +87,28 @@ class PcKeyboardSource:
             fh.write("t_s,key_char,code,flags\n")
             for t, code, st in self.raw_log:
                 fh.write(f"{t:.6f},{chr(code)},{code},{flag_str(st)}\n")
+
+
+PEDAL_KEY = ord(" ")   # P5: サステインペダル = スペースキー(CLAUDE.md)。pybullet はスペースを文字コード 32 で返す
+
+
+class PcPedalSource:
+    """スペースキー → サステインペダル(押している間だけ踏む)。鍵と同じ KeyLatch(押した・離したの通知だけを見る)。"""
+
+    def __init__(self, code: int = PEDAL_KEY, raw_log: bool = False):
+        self.code = code
+        self.latch = KeyLatch(code)
+        self.was_down = False
+        self.raw_log_enabled = raw_log
+        self.raw_log: list[tuple[float, int, int]] = []
+
+    def poll(self, keys: dict[int, int], t: float) -> list[PedalCommand]:
+        st = keys.get(self.code)
+        if st is not None and self.raw_log_enabled:
+            self.raw_log.append((t, self.code, st))
+        down = self.latch.update(keys)
+        out = []
+        if down != self.was_down:
+            out.append(PedalCommand(PedalAction.DOWN if down else PedalAction.UP, "sustain", t, "pc"))
+        self.was_down = down
+        return out

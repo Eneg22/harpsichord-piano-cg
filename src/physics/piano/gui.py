@@ -1,5 +1,5 @@
-"""P4b GUI: ピアノの鍵 1 本 + アクション(エスケープメント + バックチェック + レペティションレバー)+ 弦(C4、A キー)。
-音は出さない(打弦はターミナルに出すだけ。音は P6)。
+"""P5 GUI: ピアノの鍵 1 本 + アクション(エスケープメント + バックチェック + レペティションレバー)+ ダンパー + 弦(C4、A キー)
++ サステインペダル(スペースキー)。音は出さない(打弦・ダンパー・ペダルはターミナルに出すだけ。音は P6)。
 
 実行:  .venv/bin/python -m src.physics.keyboard_gui --instrument piano [--single-process] [--seconds N] [--speed 1.0]
                                                    [--view side|front] [--auto scale] [--log-keys] [--dt 0.001]
@@ -8,7 +8,10 @@
   --auto            キーの代わりに「0.3 s 押す → 0.4 s 離す」を繰り返す(--auto の値は何でもよい。動作確認用)
   --speed 0.1       10 倍のスローモーション(ハンマーの動きを見るとき)
   --mute            ピアノでは音を出さないので効果なし(音声のプロセスも起動しない。P6 で仮の音を足す)
-操作: A = 押す(押している間だけ)、↑↓ = 押す力を 1 段ずつ(30〜500 gf。P1 と同じ)、R = 休止位置へ。
+操作: A = 押す(押している間だけ)、スペース = サステインペダル(押している間だけ踏む。P5)、
+  ↑↓ = 押す力を 1 段ずつ(30〜500 gf。P1 と同じ)、R = 休止位置へ(ペダルの状態はそのまま)。
+  P5: 鍵を押すと、沈みの半分あたりで鍵の後端がダンパーのアンダーレバー(赤)を押し上げ、頭が弦から離れる。
+  ペダルを踏むと、リフトレール(明るい灰)がアンダーレバーを持ち上げ、鍵を離してもダンパーは上がったまま。
   P4b: 押したままのとき、跳ね返ったハンマーはバックチェック(赤紫)に捕まる(弱い打鍵ではレペティションレバー(青)に受け止められ、
   弦から 約 3 mm で止まる)。離すと、レバーがハンマーを持ち上げてジャックがナックルの下に戻り、R を押さなくても続けて弾ける。
 ターミナル:
@@ -16,12 +19,15 @@
     その押下で何回目か(2 回目以降 = 二度打ち)
   ・P4a: ハンマーがバックチェックに捕まったら 1 行: 捕まった位置(弦からの距離)・打弦からの時間・最初に触れた位置
     (GUI に文字を出すと描画を待つので出さない。docs/pybullet_notes.md 2 節)
-  ・10 Hz で 1 行に上書き(端末の幅で切る。端末でないときは 1 秒ごとに改行): 押す力・押している/離している・前端の沈み・
-    ハンマーの回転・弦とのすき間・ジャックの回転・打弦の回数・計算時間・遅れ
-終了時: tests/output/p4b/gui_summary.txt(打弦の数・計算時間)、gui_strikes.csv(打弦の時刻・速さ・外れたときの距離・捕まった位置)。
+  ・P5: ダンパーが弦から離れた / 触れたら 1 行(鍵の沈み・ハンマーと弦の距離)。ペダルを踏んだ / 離したら 1 行
+  ・10 Hz で 1 行に上書き(端末の幅で切る。端末でないときは 1 秒ごとに改行): 押す力・押している/離している・ペダル・前端の沈み・
+    ハンマーの回転・弦とのすき間・ジャックの回転・ダンパーの持ち上がり・打弦の回数・計算時間・遅れ
+終了時: tests/output/p5/gui_summary.txt(打弦の数・ダンパーとペダルの回数・計算時間)、gui_strikes.csv(打弦の時刻・速さ・
+  外れたときの距離・捕まった位置)、gui_damper.csv(ダンパーとペダルのログ)。
 
 画面: 鍵(木の色 + 白鍵の頭)、キャプスタン(灰)、バックチェック(赤紫、針金は灰)、ウィペン(紫)、ジャック(橙)、
-      レペティションレバー(青)、ドロップスクリュー(黄)、レットオフボタン(青緑)、ハンマー(シャンク =
+      レペティションレバー(青)、ドロップスクリュー(黄)、レットオフボタン(青緑)、ダンパー(赤、ワイヤーは灰)、
+      リフトレール(明るい灰)、ダンパーのストップレール(焦げ茶)、鍵の後端のフェルト(緑)、ハンマー(シャンク =
       濃い木、頭 = 生成り、ナックル = 黒)、弦(銀)、ハンマーの休み(焦げ茶)、レールとフェルト(P1 と同じ)。
       色の対応は docs/parts_colors.md。ジャックが外れる様子・バックチェックが受け止める様子は --view side(既定)と
       --speed 0.1 で見やすい。
@@ -40,18 +46,21 @@ import pybullet as p
 
 from src.events.piano_key_events import PianoKeyContacts
 from src.events.types import EventKind
-from src.input.commands import GF, Action, KeyboardInput, KeyCommand
+from src.input.commands import GF, Action, KeyboardInput, KeyCommand, PedalCommand, PedalInput
 
 from ..key import KEY_LINK, PROJECT_ROOT
 from ..key_gui import RESET_KEY, wait_until
 from ..pose_share import HEADER
 from .action import JACK_LINK, LINK, REP_LINK, build_action
+from .damper import DAMPER_LINK, RAIL_LINK
 
-OUT = PROJECT_ROOT / "tests" / "output" / "p4b"
+STAGE = "p5"
+OUT = PROJECT_ROOT / "tests" / "output" / "p5"
 PC_KEYS = ("a",)   # C4 だけ(CLAUDE.md の割り当て)
 # ↑↓ で選ぶ押す力 [gf]。DW(50 gf)の前後は細かく、強い側は粗く(P1 と同じ。ハプシコードの 10〜200 gf は変えない)
 FORCE_LEVELS_GF = (30, 40, 50, 60, 70, 80, 100, 120, 150, 200, 250, 300, 400, 500)
-N_POSE = 5         # 共有する関節の角度: 鍵、ウィペン、ジャック(ウィペンから)、ハンマー、レペティションレバー(ウィペンから。P4b)
+N_POSE = 7         # 共有する関節の角度: 鍵、ウィペン、ジャック(ウィペンから)、ハンマー、レペティションレバー(ウィペンから。P4b)、
+                   #   ダンパー(P5)、リフトレールの高さ(P5。休止から [m])
 PUBLISH_EVERY_S = 0.002
 RENDER_HZ = 60.0
 KEY_POLL_S = 0.002
@@ -75,9 +84,10 @@ def set_camera(act, view: str) -> None:
                                      cameraTargetPosition=[0.03, 0.0, pz + 0.07])
 
 
-def joint_angles(act) -> tuple[float, float, float, float, float]:
+def joint_angles(act) -> tuple:
     rep = act.rep_state()[0] if act.p4b else 0.0
-    return act.key.joint_state()[0], act.whippen_state()[0], act.jack_state()[0], act.hammer_state()[0], rep
+    dmp, rail = (act.damper.state()[0], act.damper.rail_offset()) if act.p5 else (0.0, 0.0)
+    return act.key.joint_state()[0], act.whippen_state()[0], act.jack_state()[0], act.hammer_state()[0], rep, dmp, rail
 
 
 def set_angles(act, angles) -> None:
@@ -89,6 +99,9 @@ def set_angles(act, angles) -> None:
     p.resetJointState(act.hammer, LINK, angles[3], physicsClientId=cid)
     if act.p4b:
         p.resetJointState(act.whippen, REP_LINK, angles[4], physicsClientId=cid)
+    if act.p5:
+        p.resetJointState(act.damper.body, DAMPER_LINK, angles[5], physicsClientId=cid)
+        p.resetJointState(act.damper.rail, RAIL_LINK, angles[6], physicsClientId=cid)
 
 
 class StatusLine:
@@ -133,6 +146,7 @@ class PianoSession:
         self.key = act.key
         self.dt = act.dt
         self.ki = KeyboardInput(1, default_gf=force_gf)
+        self.pedal = PedalInput()                       # P5: サステインペダル
         self.force_gf = force_gf
         self.ev = PianoKeyContacts(key_id=0)            # P1 の key_bottom / key_rest(ログだけ)
         self.ev.update(0.0, self.key.felt_fields())     # 1 回目は状態を読むだけ
@@ -149,6 +163,11 @@ class PianoSession:
             self.n_press += 1
             self.t_press = self.n * self.dt
             self.n_in_press = 0
+
+    def apply_pedal(self, cmd: PedalCommand) -> None:
+        if self.pedal.apply(cmd):
+            self.act.set_pedal(self.pedal.down)
+            self.out.line(f"[pedal]  {'DOWN (sustain on)' if self.pedal.down else 'UP   (sustain off)'}  t {self.n * self.dt:.3f} s")
 
     def reset(self) -> None:
         self.act.reset_to_rest()
@@ -180,6 +199,12 @@ class PianoSession:
             # 打弦ごとに 1 行(上書きの状態表示の行を消してから)
             self.out.line(f"[strike] {s.speed:5.2f} m/s  {(t - self.t_press) * 1e3:5.0f} ms after press "
                           f"(force {self.ki.strength_gf[0]:.0f} gf){rel}{tag}")
+        e = self.act.new_damper
+        if e is not None:
+            # P5: ダンパーが弦から離れた / 触れた(P6 で damper_lift / damper_touch にする。今はしきい値なしの生の判定)
+            what = "lifted from string" if e.kind == "lift" else "touched string   "
+            self.out.line(f"[damper] {what}  key dip {e.key_dip * 1e3:5.2f} mm, hammer {e.hammer_gap * 1e3:5.1f} mm from string, "
+                          f"head {e.head_speed * 1e3:+6.0f} mm/s{'  (pedal down)' if self.pedal.down else ''}")
         c = self.act.new_check
         if c is not None:
             # 捕まった位置は打弦の数十 ms 後に決まるので、打弦の行とは別の行に出す
@@ -193,15 +218,21 @@ class PianoSession:
         jack = f" jack {self.act.jack_rot_deg():4.1f}°" if self.act.p3 else ""
         if self.act.p4b:
             jack += f" rep {self.act.rep_rot_deg():4.1f}°"
-        return (f"{self.force_gf:3.0f} gf {'DOWN' if self.ki.down[0] else 'up  '} | dip {self.key.front_dip() * 1e3:5.2f} mm"
+        if self.act.p5:
+            jack += f" damper {self.act.damper.head_offset()[1] * 1e3:4.1f} mm"
+        return (f"{self.force_gf:3.0f} gf {'DOWN' if self.ki.down[0] else 'up  '} pedal {'ON ' if self.pedal.down else 'off'} | dip {self.key.front_dip() * 1e3:5.2f} mm"
                 f" | hammer {self.act.hammer_rise_deg():5.1f}° gap {self.act.head_gap() * 1e3:5.1f} mm{jack}"
                 f" | strikes {len(self.strikes)} (last {last}) | {step_us:.0f} us lag {max(0.0, lag_s) * 1e3:.0f} ms")
 
     def report(self, mode: str, wall: float, extra: list[str] | None = None) -> list[str]:
         n2 = sum(1 for s in self.strikes if s[4] > 1)
-        L = [f"P4b piano GUI mode={mode} stop after {wall:.1f} s wall, sim {self.n * self.dt:.2f} s",
+        L = [f"P5 piano GUI mode={mode} stop after {wall:.1f} s wall, sim {self.n * self.dt:.2f} s",
              f"presses {self.n_press}, strikes {len(self.strikes)} (2nd+ in a press: {n2}), "
              f"key_bottom {self.ev.count(EventKind.KEY_BOTTOM)}, key_rest {self.ev.count(EventKind.KEY_REST)}"]
+        dlog = self.act.damper.log if self.act.p5 else None
+        if dlog is not None:
+            L.append(f"damper lift {dlog.count('lift')}, touch {dlog.count('touch')}; pedal down {dlog.count('pedal_down')}, "
+                     f"up {dlog.count('pedal_up')}")
         if self.rows:
             us = np.array(self.rows) * 1e6
             for j, nm in enumerate(("input+forces", "physics step", "strike+events")):
@@ -221,7 +252,14 @@ class PianoSession:
                 w.writerow([f"{t:.3f}", f"{dtp * 1e3:.0f}", f"{v:.3f}", k, i, "" if fg is None else f"{fg * 1e3:.2f}",
                             "" if st.check_gap is None else f"{st.check_gap * 1e3:.2f}",
                             "" if st.check_t is None else f"{(st.check_t - st.t) * 1e3:.0f}"])
-        L.append(f"-> {OUT / 'gui_summary.txt'}, {OUT / 'gui_strikes.csv'}")
+        if dlog is not None:
+            with open(OUT / "gui_damper.csv", "w", newline="") as fh:
+                w = csv.writer(fh)
+                w.writerow(["t_sim_s", "kind", "key_dip_mm", "hammer_gap_mm", "head_speed_mm_s"])
+                for e in dlog.events:
+                    w.writerow([f"{e.t:.3f}", e.kind, f"{e.key_dip * 1e3:.2f}", f"{e.hammer_gap * 1e3:.2f}",
+                                f"{e.head_speed * 1e3:.0f}"])
+        L.append(f"-> {OUT / 'gui_summary.txt'}, {OUT / 'gui_strikes.csv'}, {OUT / 'gui_damper.csv'}")
         return L
 
 
@@ -230,11 +268,13 @@ def auto_down(t: float) -> bool:
 
 
 def banner(force_gf: float, mode: str) -> str:
-    return (f"piano P4b: A = C4 (hold to press) | ↑↓ force {FORCE_LEVELS_GF[0]}..{FORCE_LEVELS_GF[-1]} gf "
+    return (f"piano P5: A = C4 (hold to press) | SPACE = sustain pedal (hold) | ↑↓ force {FORCE_LEVELS_GF[0]}..{FORCE_LEVELS_GF[-1]} gf "
             f"(now {force_gf:.0f}) | R reset  [{mode}, no sound until P6; strikes are printed below]\n"
             f"  note (P4b): while the key is held, the hammer is caught by the backcheck (magenta), or on soft blows held by "
             f"the repetition lever (blue) about 3 mm below the string. After release the lever lifts the hammer, the jack "
-            f"returns under the knuckle, and the key can be played again without R.")
+            f"returns under the knuckle, and the key can be played again without R.\n"
+            f"  note (P5): the damper (red) leaves the string at about half key dip and falls back on release. "
+            f"With SPACE held, the lift rail (light grey) keeps the damper up.")
 
 
 # ====================================================================== 3 プロセス(物理の子プロセス)
@@ -242,7 +282,7 @@ def physics_main(cfg: dict, pose_shared, in_conn, st_conn) -> None:
     """物理のプロセス(spawn)。ハプシコードの keyboard_split.physics_main と同じ流れ。P4b も音声のプロセスを起動しない。"""
     signal.signal(signal.SIGINT, signal.SIG_IGN)   # 止めるのは描画からの合図だけ(keyboard_split と同じ理由)
     cid = p.connect(p.DIRECT)
-    act, ap = build_action(cid, time_step=cfg["dt"])
+    act, ap = build_action(cid, time_step=cfg["dt"], stage=STAGE)
     act.settle()
     s = PianoSession(act, ap.pk.press_force / GF)
     dt = act.dt
@@ -269,6 +309,8 @@ def physics_main(cfg: dict, pose_shared, in_conn, st_conn) -> None:
                 msg = in_conn.recv()
                 if msg[0] == "key":
                     s.apply(msg[1])
+                elif msg[0] == "pedal":
+                    s.apply_pedal(msg[1])
                 elif msg[0] == "force":
                     s.force_gf = msg[1]
                     s.ki.default_gf = msg[1]
@@ -302,7 +344,7 @@ def setup_gui(args):
     """GUI に接続して、鍵 + アクションを組み立てる(物理と同じ組み立て関数)。"""
     cid = p.connect(p.GUI)
     p.configureDebugVisualizer(p.COV_ENABLE_RENDERING, 0)
-    act, ap = build_action(cid, time_step=args.dt)
+    act, ap = build_action(cid, time_step=args.dt, stage=STAGE)
     p.configureDebugVisualizer(p.COV_ENABLE_RENDERING, 1)
     p.configureDebugVisualizer(p.COV_ENABLE_KEYBOARD_SHORTCUTS, 0)
     p.configureDebugVisualizer(p.COV_ENABLE_GUI, 0)
@@ -312,7 +354,7 @@ def setup_gui(args):
 
 def render_main(args) -> None:
     """描画のプロセス(起動したプロセスのメインスレッド。macOS の GUI はメインスレッドでしか動かない)。"""
-    from src.input.pc_keyboard import PcKeyboardSource
+    from src.input.pc_keyboard import PcKeyboardSource, PcPedalSource
 
     ctx = mp.get_context("spawn")
     pose = ctx.Array("d", HEADER + N_POSE, lock=True)
@@ -326,6 +368,7 @@ def render_main(args) -> None:
 
     cid, act, _ = setup_gui(args)   # 物理と同じ組み立て(stepSimulation は呼ばない)
     src = PcKeyboardSource(PC_KEYS, raw_log=args.log_keys)
+    pedal_src = PcPedalSource(raw_log=args.log_keys)
 
     def send(msg) -> bool:
         try:
@@ -367,6 +410,8 @@ def render_main(args) -> None:
             else:
                 for cmd in src.poll(keys, t1, force_gf):
                     ok &= send(("key", cmd))
+            for cmd in pedal_src.poll(keys, t1):
+                ok &= send(("pedal", cmd))
             if keys.get(RESET_KEY, 0) & p.KEY_WAS_TRIGGERED:
                 ok &= send(("reset",))
             for code, sign in ((p.B3G_UP_ARROW, +1), (p.B3G_DOWN_ARROW, -1)):
@@ -425,7 +470,7 @@ def render_main(args) -> None:
 
 # ====================================================================== 1 プロセス(比較用)
 def run_single(args) -> None:
-    from src.input.pc_keyboard import PcKeyboardSource
+    from src.input.pc_keyboard import PcKeyboardSource, PcPedalSource
 
     cid, act, ap = setup_gui(args)
     p.configureDebugVisualizer(p.COV_ENABLE_RENDERING, 0)
@@ -433,6 +478,7 @@ def run_single(args) -> None:
     p.configureDebugVisualizer(p.COV_ENABLE_RENDERING, 1)
     s = PianoSession(act, ap.pk.press_force / GF)
     src = PcKeyboardSource(PC_KEYS, raw_log=args.log_keys)
+    pedal_src = PcPedalSource(raw_log=args.log_keys)
     dt = act.dt
     print(banner(s.force_gf, "single process"), flush=True)
     reason = "window closed"
@@ -451,6 +497,8 @@ def run_single(args) -> None:
             else:
                 for cmd in src.poll(keys, t1, s.force_gf):
                     s.apply(cmd)
+            for cmd in pedal_src.poll(keys, t1):
+                s.apply_pedal(cmd)
             if keys.get(RESET_KEY, 0) & p.KEY_WAS_TRIGGERED:
                 s.reset()
                 s.out.line("[R] reset to rest")
