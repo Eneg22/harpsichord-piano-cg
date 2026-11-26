@@ -2,7 +2,7 @@
 
 実行:  .venv/bin/python -m src.physics.keyboard_gui [--speed 1.0] [--seconds N] [--mute] [--synth waveguide|8ft|...]
                                                    [--log-keys] [--auto scale|chord|gliss] [--view front|side]
-                                                   [--single-process]
+                                                   [--single-process] [--instrument harpsichord|piano]
   既定は「描画と物理を別プロセス」(src/physics/keyboard_split.py。H6 の対策案1)。
   --single-process  比較用: 今までの 1 プロセスの GUI(GUI 接続で物理も進める)
   --speed     実時間に対する進み方の倍率(0.1 なら 10 倍のスローモーション)。物理の 1 ステップは変えず、待ち時間だけ延ばす
@@ -75,9 +75,15 @@ def main() -> None:
     ap.add_argument("--auto", choices=["scale", "chord", "gliss"], default=None)
     ap.add_argument("--view", choices=["front", "side"], default="front")
     ap.add_argument("--single-process", action="store_true")
+    # P1: 楽器の選択。既定はハプシコード(今までの動作のまま)。piano は src/physics/piano/gui.py(同じ 3 プロセス構成)
+    ap.add_argument("--instrument", choices=["harpsichord", "piano"], default="harpsichord")
     args = ap.parse_args()
     if not args.speed > 0:
         ap.error("--speed は正の数")
+    if args.instrument == "piano":
+        from .piano.gui import main_piano
+        main_piano(args)
+        return
     if args.single_process:
         run_single(args)
     else:
