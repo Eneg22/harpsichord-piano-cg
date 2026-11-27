@@ -128,6 +128,9 @@
 - PA0: 参照音の解析
   - 同じ音を複数の強さ(弱・中・強など)で弾いた録音を使う。測るもの: 基本周波数、非調和性 B(ピアノはハプシコードより大きいはず)、倍音ごとの減衰 T60(f)、2段の減衰とうなり(1音に複数の弦)、**強さによる音量・明るさ・倍音の傾きの変化**、打弦の雑音と機構音、調律(ストレッチの有無)。
   - 目標値は analysis/targets/piano_targets.yaml にまとめる。
+  - PA0 の結果(完了。analysis/targets/piano_targets.yaml): B は C4 2.9e-4 → C5 8.2e-4(1 オクターブで約 2.8 倍)で、強さによらない。強さによる音量の幅は v1〜v16 で 18〜25 dB。強く打つほど明るく(C4 で重心 2.2 倍)、倍音の傾きが緩やかになる。減衰ははじめの 30 dB が 1.5〜4 s、そのあと 14〜60 s(2 段。うなりとの切り分けは PA2)。
+  - Salamander の録音は、段階ごとの音量のそろえ直しなし。始めと終わりはフェードで切ってある。左右のマイクの差が大きいので、倍音の大きさは左右のパワー平均で測る。C4 の v14〜v16 は大きさと明るさが頭打ち。
+  - 強さの対応: 録音の v1 は「録音した中でいちばん弱い音」。押す力との対応を決めるときは、60 gf(やっと弦に届く強さ)を外す。
 - PA1: 弦とハンマーの相互作用
   - Chaigne & Askenfelt (1994) のフェルトのハンマーのモデル。重い場合は、導波管にハンマーの励振を組み合わせる軽い方法を選び、理由を報告する。
   - ハンマーの速さ(`hammer_strike` の velocity)で、音量と音色(明るさ)が変わること。
@@ -204,4 +207,4 @@ docs/                   方針メモ、pybullet_notes.md、events.md、parts_col
 - ピアノの構造(暫定): https://wiringpictures.net/grand-piano-action-diagram — 力学的に使えるか要確認。より良い資料があれば置き換える
 - ハプシコード合成: Välimäki et al. (2004) EURASIP J. Adv. Signal Process.
 - ハプシコード参照音源: https://freesound.org/people/pjcohen/packs/21464/
-- ピアノ参照音源: 未定(強さ違いの単音録音を探す)
+- ピアノ参照音源: Salamander Grand Piano V3(Alexander Holm、Yamaha C5、16 段階の強さ、短3度おき、CC BY 3.0)— https://archive.org/details/SalamanderGrandPianoV3。全体はリポジトリの外に置き、使うファイルだけを reference/piano/ にコピーする(音声はコミットしない)

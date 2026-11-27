@@ -10,7 +10,9 @@ __pycache__/
 # 参照音(サイズが大きいので含めない。出典は reference/SOURCES.md に記録)
 reference/**/*.wav
 reference/**/*.mp3
+reference/piano/salamander/
 
 # 生成物(テストや解析の出力)
 tests/output/
-analysis/output/reference/papers/
+analysis/output/
+reference/papers/
