@@ -44,25 +44,30 @@ class PianoRack:
     """C4 の鍵 N 本(同じ組み立て)を 1 つの接続の中に並べる。"""
 
     def __init__(self, n: int, cid: int | None = None, spacing: float = SPACING, time_step: float | None = None,
-                 share_pose: bool = True, visuals: bool = False):
-        """visuals: False(既定)= 物理のプロセスと同じく、見た目だけの部品を作らない(PianoAction の説明)。"""
+                 share_pose: bool = True, visuals: bool = False, sink=None, settle: bool = True):
+        """visuals: False(既定)= 物理のプロセスと同じく、見た目だけの部品を作らない(PianoAction の説明)。
+        P7: sink = イベント層の送り先(音声の post)。settle=False = 落ち着かせない(描画のプロセス。stepSimulation を呼ばない)。"""
         self.own = cid is None
         self.cid = p.connect(p.DIRECT) if cid is None else cid
         ap, _ = load_action(time_step=time_step, stage=STAGE)
         self.ap = ap
-        self.acts = [PianoAction(ap, self.cid, pivot_xy=(0.0, i * spacing), visuals=visuals, key_index=i)
-                     for i in range(n)]
+        self.acts = self._make_acts(ap, n, spacing, visuals)
         self.n = n
         self.dt = ap.sim.time_step
         self.forces_n = [0.0] * n
-        self.settle()
-        self.ev = PianoEventLayer(n)
+        if settle:
+            self.settle()
+        self.ev = PianoEventLayer(n, sink=sink)
         self.ev.update(0.0, [a.event_sample() for a in self.acts])
         self.t = 0.0
         self.k = 0
         # 共有メモリ: GUI と同じ形(回数, t_sim, t_wall, 角度 × N_POSE)を鍵の数だけ
         self.pose = mp.get_context("spawn").Array("d", HEADER + n * N_POSE, lock=True) if share_pose else None
         self._pub = 0
+
+    def _make_acts(self, ap, n: int, spacing: float, visuals: bool) -> list[PianoAction]:
+        """鍵を組み立てる(P7 の PianoKeyboard が並べ方を変える)。P0: 同じ C4 を y に spacing ずつ。"""
+        return [PianoAction(ap, self.cid, pivot_xy=(0.0, i * spacing), visuals=visuals, key_index=i) for i in range(n)]
 
     # ------------------------------------------------------------------ 休止(PianoAction.settle を全部の鍵で同時に)
     def _step_untimed(self) -> None:

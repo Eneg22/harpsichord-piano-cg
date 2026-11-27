@@ -621,7 +621,13 @@ def run_single(args) -> None:
 
 
 def main_piano(args) -> None:
-    """src/physics/keyboard_gui.py の --instrument piano から呼ばれる。"""
+    """src/physics/keyboard_gui.py の --instrument piano から呼ばれる。
+    P7: 既定は 13 鍵(src/physics/piano/keyboard_gui.py)。環境変数 PIANO_KEYS=1 のときだけ、この 1 鍵の GUI(P6)にする(比較用)。"""
+    import os
+    if os.environ.get("PIANO_KEYS", "13") != "1":
+        from .keyboard_gui import main_piano13
+        main_piano13(args)
+        return
     if args.single_process:
         run_single(args)
     else:

@@ -4,7 +4,9 @@
   2) 並べた鍵(PianoRack)の 1 本は、1 鍵の PianoAction と同じに動く。押した鍵の隣の休止している鍵は動かない
   3) 押す → 離すを繰り返しても、毎回 各イベントが 1 回ずつ(1 鍵 100 回、13 本で各 30 回)
   4) 13 本で 1 ステップ 平均 ≤ 600 µs、99 パーセンタイル ≤ 900 µs(全部同時・ばらばら)
-  5) 13 本を 60 秒、実時間で動かして遅れ 0 ms(DIRECT、ばらばらの打鍵)
+  5) 13 本を 60 秒、実時間で動かす(DIRECT、ばらばらの打鍵)。P7 の 0 で基準を変えた: 最大の遅れ ≤ 25 ms、遅れたステップ ≤ 0.5 %、
+     最後に遅れが残らない(元は「遅れ 0 ms」。ハプシコード 13 鍵でも同じ程度に止められるので、macOS の割り込みとみなした。
+     比べた結果は tests/p7_realtime_compare.py → tests/output/p7/realtime_compare.txt)
 
 重い(全部で 数分)。速く回すときは  pytest tests/test_piano_p0.py -k "not realtime"
 """
@@ -29,6 +31,7 @@ from src.physics.piano.rack import PianoRack, make_script, run_script  # noqa: E
 
 OUT = Path(__file__).resolve().parent / "output" / "p0"
 TARGET_MEAN_US, TARGET_P99_US = 600.0, 900.0
+RT_MAX_LAG_MS, RT_LATE_PCT = 25.0, 0.5   # P7 の 0 で決めた実時間の基準
 PER_PRESS = (K.HAMMER_STRIKE, K.DAMPER_LIFT, K.DAMPER_TOUCH, K.KEY_BOTTOM, K.KEY_REST)
 KEY_BOTTOM_MIN_GF = 100   # 80 gf 以下は、鍵がフロントのフェルトにやっと届くか届かない(対策の前のコードでも 60 gf は 0 回、
                           #   80 gf は最大の沈み 9.92 mm で境目)。そこでは key_bottom は 0 か 1 回でよい
@@ -183,7 +186,7 @@ def test_13_keys_step_time_target(kind):
 # ====================================================================== 5) 実時間 60 秒
 def test_realtime_13_keys_60s_lag_zero():
     """物理のプロセスと同じ待ち方(wait_until)で 13 本を 60 秒。遅れ = 1 ステップの計算が終わった時刻 − そのステップの予定の時刻。
-    最大でも 1 ms 未満(= 表示の 0 ms)で、最後に遅れが残っていないこと。"""
+    P7 の 0 の基準: 最大の遅れ ≤ 25 ms、遅れたステップ ≤ 0.5 %、最後に遅れが残っていないこと(元は最大 1 ms 未満)。"""
     from src.physics.key_gui import wait_until
     seconds = 60.0
     rack = PianoRack(13)
@@ -206,11 +209,15 @@ def test_realtime_13_keys_60s_lag_zero():
     finally:
         rack.close()
     OUT.mkdir(parents=True, exist_ok=True)
+    late_pct = float((lag > 0).mean() * 100)
     msg = (f"realtime 13 keys {seconds:.0f} s: wall {wall:.3f} s, max lag {lag.max() * 1e3:.3f} ms, "
-           f"steps late {int((lag > 0).sum())}, events {n_ev}")
+           f"steps late {int((lag > 0).sum())} ({late_pct:.3f} %), lag in last 100 steps {lag[-100:].max() * 1e3:.3f} ms, "
+           f"events {n_ev}")
     (OUT / "realtime_60s.txt").write_text(msg + "\n")
     print(msg)
     assert n_ev > 500
-    assert lag.max() < 1e-3, msg
+    assert lag.max() * 1e3 <= RT_MAX_LAG_MS, msg
+    assert late_pct <= RT_LATE_PCT, msg
+    assert lag[-100:].max() == 0.0, msg                 # 最後に遅れが残っていない
     assert wall - seconds < 1e-3 + 1e-3, msg
     assert math.isfinite(lag.mean())

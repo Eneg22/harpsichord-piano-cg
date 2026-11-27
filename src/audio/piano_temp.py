@@ -1,4 +1,4 @@
-"""P6: ピアノの仮の音(1鍵 C4)。仕様: spec/audio/piano_temp.yaml。音色の作り込みは PA0 以降。
+"""P6: ピアノの仮の音(P6 は 1鍵 C4、P7 で 13 鍵 C4〜C5。鍵ごとの値の決め方は spec の先頭)。仕様: spec/audio/piano_temp.yaml。音色の作り込みは PA0 以降。
 
 弦: ハプシコードの導波管(src/audio/waveguide.py)の設計関数 design_string と合成のカーネル _render_kernel をそのまま使う
   (分数遅延 = Thiran、損失 = 線形位相 FIR、分散 = 1 次全域通過の縦続)。値だけピアノ用(B を大きく、T60 を長く)。
@@ -50,6 +50,7 @@ class PianoTempParams:
     max_amp: float = 4.0
     touch_ramp: float = 0.010
     lift_ramp: float = 0.002
+    master_gain_db: float = 0.0         # 全体の音量(弦 + 機構音の和に最後に掛ける。強さによる差は変えない)
     mech: MechanismParams = field(default_factory=MechanismParams)
 
     @property
@@ -71,9 +72,10 @@ def load_piano_temp_params(path: str | Path = PIANO_TEMP_SPEC, **override) -> tu
     pt, ih, dc, hm, dm, vo = si["pitch"], si["inharmonicity"], si["decay"], si["hammer"], si["damper"], si["voice"]
     a4, low = pt["a4"], int(pt["lowest_midi"])
     f_low = a4 * 2.0 ** ((low - 69) / 12.0)
-    # B は全部の鍵で同じ値(P6 は 1 鍵)。B(f) = B_ref·(f/f_ref)^0
+    # B(f) = B_ref·(f/f_ref)^B_exp(P7。spec の B_exponent、既定 0 = 全部の鍵で C4 の値)
     wg = WaveguideParams(
-        a4=a4, lowest_midi=low, n_keys=int(pt["keys"]), B_ref=ih["B"], B_f_ref=f_low, B_exp=0.0, dispersion=True,
+        a4=a4, lowest_midi=low, n_keys=int(pt["keys"]), B_ref=ih["B"], B_f_ref=f_low, B_exp=float(ih.get("B_exponent", 0.0)),
+        dispersion=True,
         max_sections=int(ih["max_sections"]), disp_fit_hz=ih["fit_up_to"], T60_1k=dc["T60_at_1khz"], T60_exp=dc["exponent"],
         fir_half=int(dc["loss_fir_half_order"]), max_loop_gain=dc["max_loop_gain"],
         beta=0.12, rms=hm["rms"], max_harmonic_hz=20000.0,   # beta・max_harmonic は design_string の励振(使わない)のための値
@@ -90,7 +92,8 @@ def load_piano_temp_params(path: str | Path = PIANO_TEMP_SPEC, **override) -> tu
     p = PianoTempParams(wg=wg, first_partial_exact=bool(pt["first_partial_exact"]), v_ref=hm["ref_velocity"],
                         rms=hm["rms"], amp_exp=hm["amp_exponent"], width_ref=hm["width_ref"], width_exp=hm["width_exponent"],
                         width_min=hm["width_min"], width_max=hm["width_max"], width_steps=int(hm["width_steps"]),
-                        max_amp=hm["max_amp"], touch_ramp=dm["touch_ramp"], lift_ramp=dm["lift_ramp"], mech=mech)
+                        max_amp=hm["max_amp"], touch_ramp=dm["touch_ramp"], lift_ramp=dm["lift_ramp"], mech=mech,
+                        master_gain_db=float(si.get("output", {}).get("master_gain", 0.0)))
     return replace(p, **override), assumed
 
 
@@ -170,6 +173,8 @@ class PianoTempSynth:
         self.env_decay = math.exp(-1.0 / (0.02 * self.fs))
         self.silent = np.full(S, params.rms * params.wg.silent_rel)
         self._out = np.zeros(4096)
+        # 全体の音量は出力の和に最後に掛ける(弦の内部の値・無音の判定・機構音との比は変えない → 強さによる差も変わらない)
+        self.master = 10.0 ** (params.master_gain_db / 20.0)
         self.body_sources: list = []
         if params.mech.enabled:
             self.body_sources.append(MechanismSource(self.fs, params.mech, self.n_keys, params.wg.lowest_midi, params.rms))
@@ -236,6 +241,7 @@ class PianoTempSynth:
                        self.silent, self.dry, self.dry_len, self.dry_pos)
         for src in self.body_sources:
             src.render_into(out)
+        out *= self.master
         return np.clip(out, -1.0, 1.0).astype(np.float32)
 
 
