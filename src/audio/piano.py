@@ -1,4 +1,5 @@
-"""PA1: ピアノの音(13 鍵 C4〜C5)。弦 = 導波管、励振 = Chaigne & Askenfelt (1994) のフェルトのハンマー。仕様: spec/audio/piano.yaml。
+"""PA1: ピアノの音(13 鍵 C4〜C5)。弦 = 導波管、励振 = Chaigne & Askenfelt (1994) のフェルトのハンマー。仕様: spec/audio/piano_pa1.yaml
+(PA2 で spec/audio/piano.yaml を 1 音 3 本の弦の音 src/audio/piano_unison.py に作り直したので、PA1 の値はその写しを読む)。
 
 仮の音(src/audio/piano_temp.py)との違いは励振だけ: 決まった形の力のパルスの代わりに、ハンマー(質量 M_H、フェルト F = K·δ^p)が
 弦に触れている間、音のサンプルごとに弦とやり取りする。基本周波数と B は PA0 で測った音ごとの値。減衰・ダンパー・機構音は仮の音のまま。
@@ -52,7 +53,7 @@ from src.events.types import Event, EventKind
 from src.physics.key import PROJECT_ROOT
 from src.physics.units import load_spec
 
-PIANO_SPEC = PROJECT_ROOT / "spec" / "audio" / "piano.yaml"
+PIANO_SPEC = PROJECT_ROOT / "spec" / "audio" / "piano_pa1.yaml"   # PA2: PA1 の値の写し(piano.yaml は PA2 の音)
 NEWTON_ITERS = 30
 
 

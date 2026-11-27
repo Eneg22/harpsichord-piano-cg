@@ -93,10 +93,12 @@ def chord_events(keys, gf: float, pedal: bool, hold: float = 0.6, rest: float = 
     kb = PianoKeyboard(share_pose=False)
     dt = kb.dt
     try:
+        # PA2 で直した: 記録の開始をペダルを踏む前にする(前は 300 ステップ後からで、ペダルで出る damper_lift が捨てられ、
+        # 「ペダルあり」でも音源のダンパーが下りたままだった)。押し始めの時刻は t = 0.05 + 0.3 s になる
+        n0 = len(kb.ev.events)
         kb.set_pedal(pedal)
         for _ in range(300):
             kb.step()
-        n0 = len(kb.ev.events)
         for i in range(int(round((hold + rest) / dt))):
             for k in keys:
                 kb.set_force(k, ramp(gf, (i + 1) * dt) if i * dt < hold else 0.0)

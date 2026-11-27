@@ -11,7 +11,8 @@
   --mute            音を出さない(音声のプロセスを起動しない。イベントは作って数える)
   --audio thread    比較用: 音声を物理のプロセスのスレッドで鳴らす(ハプシコードと同じ選択肢。既定は別のプロセス)
   --blocksize / --latency   音声の設定(ハプシコードと同じ。既定 128 フレーム・"low")
-  --synth piano_temp  PA1: P6/P7 の仮の音にする(比較用)。指定しなければ PA1 の音(spec/audio/piano.yaml)
+  --synth pa1 / piano_temp  PA2: PA1 の音(1 音 1 弦、spec/audio/piano_pa1.yaml)/ P6・P7 の仮の音にする(比較用)。
+                      指定しなければ PA2 の音(1 音 3 本の弦 + 駒、spec/audio/piano.yaml)
 操作: A = 押す(押している間だけ)、スペース = サステインペダル(押している間だけ踏む。P5)、
   ↑↓ = 押す力を 1 段ずつ(60〜1000 gf、既定 200 gf。P0 で人間が P6 の試聴から決めた)、R = 休止位置へ(ペダルの状態はそのまま。
   音は damper_touch で止まる)。
@@ -337,7 +338,7 @@ def auto_down(t: float) -> bool:
 
 def banner(force_gf: float, mode: str) -> str:
     return (f"piano P6 (P0 physics): A = C4 (hold to press) | SPACE = sustain pedal (hold) | ↑↓ force {FORCE_LEVELS_GF[0]}..{FORCE_LEVELS_GF[-1]} gf "
-            f"(now {force_gf:.0f}) | R reset  [{mode}; temporary piano sound (P6); strikes are printed below]\n"
+            f"(now {force_gf:.0f}) | R reset  [{mode}; strikes are printed below]\n"
             f"  note (P4b): while the key is held, the hammer is caught by the backcheck (magenta), or on soft blows held by "
             f"the repetition lever (blue) about 3 mm below the string. After release the lever lifts the hammer, the jack "
             f"returns under the knuckle, and the key can be played again without R.\n"
@@ -413,28 +414,35 @@ def physics_main(cfg: dict, pose_shared, in_conn, st_conn) -> None:
 
 
 def audio_cfg(args) -> dict:
-    # PA1: ピアノの音の選択。--synth piano_temp で P6/P7 の仮の音(比較用)、それ以外(既定)は PA1 の音(src/audio/piano.py)。
-    #   --synth の既定値 "waveguide" はハプシコード用の名前なので、ピアノでは「既定 = PA1 の音」として扱う
+    # ピアノの音の選択。--synth pa1 で PA1 の音、--synth piano_temp で P6/P7 の仮の音(比較用)、それ以外(既定)は PA2 の音
+    #   (src/audio/piano_unison.py)。--synth の既定値 "waveguide" はハプシコード用の名前なので、ピアノでは「既定 = PA2」として扱う
     return dict(mute=args.mute, blocksize=args.blocksize, latency=args.latency, audio=args.audio,
                 synth=getattr(args, "synth", "") or "")
 
 
 def start_audio(cfg: dict):
     """ピアノの音声(既定は別のプロセス。ハプシコードの keyboard_split と同じ作り方)。--mute なら None。
-    PA1: 既定は PA1 の音(spec/audio/piano.yaml)。--synth piano_temp で P6/P7 の仮の音(spec/audio/piano_temp.yaml)。"""
+    PA2: 既定は PA2 の音(spec/audio/piano.yaml)。--synth pa1 で PA1 の音(spec/audio/piano_pa1.yaml)、
+    --synth piano_temp で P6/P7 の仮の音(spec/audio/piano_temp.yaml)。"""
     if cfg["mute"]:
         return None
     from src.audio.piano import load_piano_params
     from src.audio.piano_temp import load_piano_temp_params
+    from src.audio.piano_unison import load_unison_params
     from src.audio.process import AudioProcess, AudioThread
     from src.audio.stream import DEFAULT_BLOCKSIZE, DEFAULT_LATENCY
     lat = cfg["latency"] or DEFAULT_LATENCY
     lat = lat if lat in ("low", "high") else float(lat)
     cls = AudioProcess if cfg["audio"] == "process" else AudioThread
-    temp = cfg.get("synth") in ("piano_temp", "temp")
-    params = load_piano_temp_params()[0] if temp else load_piano_params()[0]
+    name = cfg.get("synth")
+    if name in ("piano_temp", "temp"):
+        params, label = load_piano_temp_params()[0], "piano_temp (P6/P7 の仮の音)"
+    elif name == "pa1":
+        params, label = load_piano_params()[0], "pa1 (PA1 のハンマー、1 音 1 弦)"
+    else:
+        params, label = load_unison_params()[0], "pa2 (1 音 3 本の弦 + 駒)"
     audio = cls(params, blocksize=cfg["blocksize"] or DEFAULT_BLOCKSIZE, latency=lat)
-    print(audio.describe() + ("  synth: piano_temp (P6/P7 の仮の音)" if temp else "  synth: piano (PA1 のハンマー)"), flush=True)
+    print(audio.describe() + "  synth: " + label, flush=True)
     return audio
 
 

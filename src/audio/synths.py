@@ -36,9 +36,12 @@ def load_synth_params(name: str = "waveguide") -> VoiceParams | WaveguideParams:
 
 def make_synth(fs: float, params):
     """パラメータの型で音源を選ぶ。P6: PianoTempParams ならピアノの仮の音(src/audio/piano_temp.py)。
-    PA1: PianoParams ならピアノの音(src/audio/piano.py)。"""
+    PA1: PianoParams ならピアノの音(src/audio/piano.py)。PA2: UnisonParams なら 1 音 3 本の弦(src/audio/piano_unison.py)。"""
     from .piano import PianoParams, PianoSynth
     from .piano_temp import PianoTempParams, PianoTempSynth
+    from .piano_unison import UnisonParams, UnisonSynth
+    if isinstance(params, UnisonParams):         # PA2: 1 音 3 本の弦 + 駒
+        return UnisonSynth(fs, params)
     if isinstance(params, PianoParams):          # PA1: ピアノの音(ハンマーと弦のやり取り。src/audio/piano.py)
         return PianoSynth(fs, params)
     if isinstance(params, PianoTempParams):

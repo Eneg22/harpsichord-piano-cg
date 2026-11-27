@@ -1,4 +1,5 @@
-"""P7 GUI: ピアノ 13 鍵(C4〜C5)を PC キーボードで弾く。音は PA1 のハンマーの音(spec/audio/piano.yaml)。--synth piano_temp で P7 の仮の音。
+"""P7 GUI: ピアノ 13 鍵(C4〜C5)を PC キーボードで弾く。音は PA2 の 1 音 3 本の弦(spec/audio/piano.yaml)。
+--synth pa1 で PA1 の音(1 音 1 弦)、--synth piano_temp で P7 の仮の音。
 
 実行:  .venv/bin/python -m src.physics.keyboard_gui --instrument piano [--single-process] [--seconds N] [--speed 1.0]
                                                    [--view front|side] [--auto scale|chord|gliss] [--mute] [--log-keys]
@@ -209,7 +210,7 @@ class KeyboardSession:
 def banner(force_gf: float, mode: str) -> str:
     return (f"piano P7 (13 keys C4..C5): A W S E D F T G Y H U J K = C4..C5 (hold to press) | SPACE = sustain pedal (hold) | "
             f"↑↓ force {FORCE_LEVELS_GF[0]}..{FORCE_LEVELS_GF[-1]} gf (now {force_gf:.0f}) | R reset all keys  "
-            f"[{mode}; temporary piano sound]")
+            f"[{mode}]")
 
 
 # ====================================================================== 3 プロセス(物理の子プロセス)

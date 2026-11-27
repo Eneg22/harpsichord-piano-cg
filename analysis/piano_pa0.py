@@ -884,7 +884,11 @@ def write_targets(S, G, sfzc, MP, SS):
     head = ("# PA0: ピアノの参照音(Salamander Grand Piano V3)から測った目標値。analysis/piano_pa0.py が書き出す(手で直さない)。\n"
             "# 値は「録音された音の目標」(部屋・響板・マイクを含む)。絶対的な音量は録音の条件で決まる → 段階どうしの差を目標にする。\n"
             "# 5 音(C4・D#4・F#4・A4・C5)だけの測定。音高による傾向(trends_5notes)は参考で、断定しない。\n")
-    TARGETS.write_text(head + yaml.safe_dump(clean(T), allow_unicode=True, sort_keys=False, width=200))
+    # PA2 が最後に書き足した項目(analysis/piano_pa2_targets.py の MARK から後ろ)は残す
+    mark = "# ---- PA2:"
+    old = TARGETS.read_text() if TARGETS.exists() else ""
+    tail = ("\n" + old[old.index(mark):]) if mark in old else ""
+    TARGETS.write_text(head + yaml.safe_dump(clean(T), allow_unicode=True, sort_keys=False, width=200) + tail)
 
 
 def write_pitch_map(R, sfz):
