@@ -1,0 +1,144 @@
+# PA1: ピアノの音(13 鍵 C4〜C5)。src/audio/piano.py が読む。仮の音(spec/audio/piano_temp.yaml)は比較のために残す。
+#
+# 弦: 仮の音と同じ導波管(src/audio/waveguide.py の設計関数)。ループの信号は「弦の変位の波 [m]」。
+# 励振: Chaigne & Askenfelt (1994) のフェルトのハンマー。質量 M_H、フェルトの力 F = K·δ^p(δ = フェルトの圧縮 > 0 のときだけ)。
+#   ハンマーは弦に触れている間、音のサンプルごとに弦とやり取りする(解き方は src/audio/piano.py の冒頭)。
+#
+# 出典について(重要):
+#   C4 のハンマーと弦の値は Chaigne & Askenfelt (1994) Part II
+#   "Numerical simulations of piano strings. II. Comparisons with measurements and systematic exploration of some
+#   hammer-string parameters", J. Acoust. Soc. Am. 95(3), 1631–1640 の表 I にある、と記憶している値。
+#   reference/papers/chaigne_askenfelt1994.pdf は Part I(95(2), 1112–1118)で、その表 I は差分式の係数だけ(数値の表がない)。
+#   このため下の値は原本で確かめていない → すべて assumed: true。Part II の表 I と照合して直すこと(PA1 の報告)。
+#   確かめ方の目安: f1 = √(T/μ)/(2L) = 262 Hz になる(L = 0.62 m、M_S = 3.93 g、T = 670 N で 262.1 Hz。値どうしは矛盾しない)。
+#
+# 単位: 周波数 Hz / 時間 s / 長さ mm / 質量 g / 力 N / K は N/m^p(SI)/ 無次元 _coef / 個数 _count(src/physics/units.py)。
+# 減衰・ダンパー・機構音・分散の段数などは仮の音(piano_temp.yaml)の値をそのまま写した(PA2 以降で作り直す)。
+
+output:
+  master_gain_db:
+    value: -15.0
+    assumed: true   # 全体の音量(弦 + 機構音の和に最後に掛ける)。13 鍵を 1000 gf で同時に押す → 離す(ペダルあり)を 0 dB で合成した
+                    # ピークが +11.9 dBFS(analysis/piano_pa1.py、tests/output/pa1/pa1_summary.txt)→ −3 dBFS 前後にするため −14.9 dB
+                    # → 切りのよい −15 dB(→ 約 −3.1 dBFS)。全体に同じ倍率を掛けるので、強さによる差と機構音との比は変わらない
+  string_out_coef:
+    value: 0.05
+    assumed: true   # 弦の出力の倍率: 出力 = この値 × Z × (駒へ向かう波の速さ [m/s])(= 駒に掛かる力 [N] に比例)。
+                    # 全体の音量(master_gain)の前に掛ける。仮の音のピークと桁をそろえるための値で、物理の意味はない
+
+hammer:
+  mass_g:
+    value: 2.97
+    assumed: true   # C4 のハンマーの質量 M_H。Chaigne & Askenfelt (1994) Part II 表 I(記憶の値。上の注意)
+  K_N_per_m_p:
+    value: 4.5e9
+    assumed: true   # フェルトの硬さ K(F = K·δ^p、δ [m])。同 表 I(記憶の値)。δ = 0.5 mm で 25 N
+  p_coef:
+    value: 2.5
+    assumed: true   # フェルトの非線形の指数 p。同 表 I(記憶の値)
+  contact_pos_coef:
+    value: 0.12
+    assumed: true   # 打点 α = x0/L(アグラフの側から)。同 表 I(記憶の値)。P6 の contact_pos(spec/piano/events.yaml、0.12、assumed)と同じ値。
+                    # イベントの contact_pos は使わず、この値を使う
+  hysteresis: none
+    # フェルトのヒステリシス(押すときと戻るときで力が違う)は入れない(PA1 の指示。Part I も「フェルトの損失は無視する」)
+  watch_periods_count:
+    value: 4
+    assumed: true   # ハンマーが弦から離れて離れていく向きに動いたあと、再び当たる(多重の接触)かを見る長さ(第 1 倍音の周期の数)。
+                    # これを過ぎると、やり取りを終える(実物はハンマーが重力で落ち、バックチェックで止まる。音側では重力を入れない)
+  max_contact_s:
+    value: 0.03
+    assumed: true   # 打弦からやり取りを終えるまでの上限(弦とハンマーが一緒に動き続ける異常のときの安全網)
+  trace_s:
+    value: 0.02
+    assumed: false  # 設計上の値: ハンマーの力の時間波形を記録する長さ(テストと報告のグラフ用)
+
+string:
+  # C4 の弦。13 鍵とも C4 の値を使う(簡略化)。使うのは特性インピーダンス Z = √(T·μ)(ハンマーの力 → 弦の速度の波)だけ。
+  #   長さ・張力の値は、基本周波数(下の pitch)とは別に、Z を決めるためだけに使う(音高は pitch で決める)
+  length_mm:
+    value: 620
+    assumed: true   # C4 の弦の振動する長さ L。同 表 I(記憶の値)
+  mass_g:
+    value: 3.93
+    assumed: true   # C4 の弦の質量 M_S = μ·L。同 表 I(記憶の値)。μ = 6.34 g/m
+  tension_N:
+    value: 670
+    assumed: true   # C4 の弦の張力 T。同 表 I(記憶の値)。→ Z = √(T·μ) = 2.06 kg/s、c = √(T/μ) = 325 m/s
+  # 参考(使わない): 同 表 I の b1 = 0.5 s⁻¹、b3 = 6.25e-9 s、ε = 3.82e-5(記憶の値)。減衰は PA2 で作り直すので、今は仮の音の値
+
+pitch:
+  # 第 1 倍音を、PA0 で測った値に置く(analysis/targets/piano_targets.yaml の first_partial_hz = 第 1 倍音の山、v1〜v16 の中央値)。
+  # 測った 5 音以外の 8 音は、平均律 A=440 からのセントのずれを、隣の測った音から鍵の番号で線形に補間する。
+  a4_hz:
+    value: 440.0
+    assumed: false  # セントのずれの基準(平均律 A=440)
+  lowest_midi_count:
+    value: 60
+    assumed: false
+  keys_count:
+    value: 13
+    assumed: false
+  measured_keys: [0, 3, 6, 9, 12]       # C4, D#4, F#4, A4, C5
+  measured_cents: [0.533, 1.223, -3.457, 0.479, 4.235]
+    # 上の 5 音の第 1 倍音の平均律 A=440 からのずれ [セント](PA0 の目標。first_partial_cents_vs_et440)
+
+inharmonicity:
+  # B: 測った 5 音は PA0 の値(v4〜v16 の中央値。v1〜v3 は当てはめが乱れることがある)。
+  # ほかの 8 音は log B を log f0 で直線に当てはめた式: B = 2.919e-4 · (f1 / 261.63)^1.510(5 音の当てはめの残差 −2.9〜+4.1 %)
+  measured_B: [2.921e-4, 3.685e-4, 5.114e-4, 6.445e-4, 8.196e-4]
+  fit_B_C4_coef:
+    value: 2.919e-4
+    assumed: false  # 当てはめの C4(261.63 Hz)での値(analysis/output/piano/recordings_summary.csv の v4〜v16 から)
+  fit_exponent_coef:
+    value: 1.510
+    assumed: false  # 同 当てはめの指数(PA0 の傾向: f0 の約 1.5 乗)
+  max_sections_count:
+    value: 24
+    assumed: false  # 分散の 1 次全域通過の段数の上限(仮の音は 16)。PA0 と同じ方法で測った B が目標に合うように増やした。
+                    # 16 段・6 kHz まで: 高い倍音(C4 の第 20 倍音より上)が最大 −45 セントずれ、測った B が目標の 0.76〜0.90 倍。
+                    # 24 段・9 kHz まで: 9 kHz までの倍音から求めた B が目標の 0.996〜1.006 倍(C4・F#4・C5)、9 kHz までの最大のずれ 15 セント(C4)。
+                    # 段を増やすと遅延線の整数部が短くなる(C5 で 15 サンプル)。打点(C5 で 11 サンプル)より長くなければならない(piano.py が確かめる)
+  fit_up_to_hz:
+    value: 9000.0
+    assumed: false  # 分散の合わせ込みに使う倍音の上限。PA0 が B を測る範囲(9 kHz まで)に合わせた
+
+decay:
+  # 仮の音(piano_temp.yaml)と同じ(PA2 で 2 段の減衰・複数の弦にする)
+  T60_at_1khz_s:
+    value: 7.0
+    assumed: true
+  exponent_coef:
+    value: 0.6
+    assumed: true
+  loss_fir_half_order_count:
+    value: 32
+    assumed: true
+  max_loop_gain_coef:
+    value: 0.99999
+    assumed: true
+
+damper:
+  # 仮の音と同じ
+  T60_s:
+    value: 0.25
+    assumed: true
+  touch_ramp_s:
+    value: 0.010
+    assumed: true
+  lift_ramp_s:
+    value: 0.002
+    assumed: true
+
+voice:
+  silent_rel_coef:
+    value: 1.0e-5
+    assumed: true   # 出力の包絡が「C4 を 2 m/s で打ったときの最初の 1 周期の RMS」のこの倍率(−100 dB)を下回った弦は計算を止める
+  ref_velocity_mm_per_s:
+    value: 2000
+    assumed: true   # 上の基準と、機構音の大きさの基準(仮の音の rms_coef と同じ考え方: この速さの C4 の最初の 1 周期の RMS)に使う速さ
+
+mechanism:
+  # 仮の音(piano_temp.yaml の mechanism)をそのまま使う(PA4 で作り直す)。大きさは「C4 を ref_velocity で打った弦の最初の 1 周期の
+  # RMS」に対する比(仮の音の rms_coef の代わり)なので、弦と機構音の比は仮の音とほぼ同じ
+  from_spec: piano_temp

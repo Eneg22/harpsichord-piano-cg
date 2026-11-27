@@ -11,7 +11,7 @@
   --mute            音を出さない(音声のプロセスを起動しない。イベントは作って数える)
   --audio thread    比較用: 音声を物理のプロセスのスレッドで鳴らす(ハプシコードと同じ選択肢。既定は別のプロセス)
   --blocksize / --latency   音声の設定(ハプシコードと同じ。既定 128 フレーム・"low")
-  --synth           ピアノでは使わない(音は spec/audio/piano_temp.yaml の仮の音だけ)
+  --synth piano_temp  PA1: P6/P7 の仮の音にする(比較用)。指定しなければ PA1 の音(spec/audio/piano.yaml)
 操作: A = 押す(押している間だけ)、スペース = サステインペダル(押している間だけ踏む。P5)、
   ↑↓ = 押す力を 1 段ずつ(60〜1000 gf、既定 200 gf。P0 で人間が P6 の試聴から決めた)、R = 休止位置へ(ペダルの状態はそのまま。
   音は damper_touch で止まる)。
@@ -413,21 +413,28 @@ def physics_main(cfg: dict, pose_shared, in_conn, st_conn) -> None:
 
 
 def audio_cfg(args) -> dict:
-    return dict(mute=args.mute, blocksize=args.blocksize, latency=args.latency, audio=args.audio)
+    # PA1: ピアノの音の選択。--synth piano_temp で P6/P7 の仮の音(比較用)、それ以外(既定)は PA1 の音(src/audio/piano.py)。
+    #   --synth の既定値 "waveguide" はハプシコード用の名前なので、ピアノでは「既定 = PA1 の音」として扱う
+    return dict(mute=args.mute, blocksize=args.blocksize, latency=args.latency, audio=args.audio,
+                synth=getattr(args, "synth", "") or "")
 
 
 def start_audio(cfg: dict):
-    """P6: ピアノの仮の音の音声(既定は別のプロセス。ハプシコードの keyboard_split と同じ作り方)。--mute なら None。"""
+    """ピアノの音声(既定は別のプロセス。ハプシコードの keyboard_split と同じ作り方)。--mute なら None。
+    PA1: 既定は PA1 の音(spec/audio/piano.yaml)。--synth piano_temp で P6/P7 の仮の音(spec/audio/piano_temp.yaml)。"""
     if cfg["mute"]:
         return None
+    from src.audio.piano import load_piano_params
     from src.audio.piano_temp import load_piano_temp_params
     from src.audio.process import AudioProcess, AudioThread
     from src.audio.stream import DEFAULT_BLOCKSIZE, DEFAULT_LATENCY
     lat = cfg["latency"] or DEFAULT_LATENCY
     lat = lat if lat in ("low", "high") else float(lat)
     cls = AudioProcess if cfg["audio"] == "process" else AudioThread
-    audio = cls(load_piano_temp_params()[0], blocksize=cfg["blocksize"] or DEFAULT_BLOCKSIZE, latency=lat)
-    print(audio.describe() + "  synth: piano_temp (P6)", flush=True)
+    temp = cfg.get("synth") in ("piano_temp", "temp")
+    params = load_piano_temp_params()[0] if temp else load_piano_params()[0]
+    audio = cls(params, blocksize=cfg["blocksize"] or DEFAULT_BLOCKSIZE, latency=lat)
+    print(audio.describe() + ("  synth: piano_temp (P6/P7 の仮の音)" if temp else "  synth: piano (PA1 のハンマー)"), flush=True)
     return audio
 
 

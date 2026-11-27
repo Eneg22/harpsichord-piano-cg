@@ -29,6 +29,8 @@ _SUFFIXES: list[tuple[str, float]] = [
     ("_mm", 1e-3),              # mm → m
     ("_gf", GRAVITY_STD * 1e-3),  # gf → N
     ("_g", 1e-3),               # g → kg
+    ("_N_per_m_p", 1.0),        # N/m^p(PA1 のハンマーのフェルト F = K·δ^p の K。SI のまま書く。変換しない)
+    ("_N", 1.0),                # N(PA1 の弦の張力。変換しない)
     ("_hz", 1.0),               # Hz → Hz(音の設定。変換しない)
     ("_db", 1.0),               # dB(音の利得。変換しない)
     ("_s", 1.0),                # s → s
