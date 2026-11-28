@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import pytest
+
 import multiprocessing as mp
 import time
 
@@ -20,6 +22,7 @@ from src.physics.pose_share import HEADER, PoseReader, PoseWriter, make_shared
 GF50 = 50 * 9.80665e-3
 
 
+@pytest.mark.smoke
 def test_pose_roundtrip():
     src = p.connect(p.DIRECT)
     dst = p.connect(p.DIRECT)
@@ -51,6 +54,7 @@ def test_pose_roundtrip():
         p.disconnect(dst)
 
 
+@pytest.mark.realtime
 def test_physics_process_chord_and_gliss():
     ctx = mp.get_context("spawn")
     n_keys = 13

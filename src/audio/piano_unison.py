@@ -40,6 +40,12 @@ PA1 からの変更は 3 つ: (1) 1 音 3 本の弦(わずかに調律をずら�
 計算を軽くする工夫: 鍵(3 本)の出力の包絡が十分に小さく(silent_rel)、ダンパーが 3 本とも触れていたら、3 本とも計算を止める。
   ダンパーが上がっていても −140 dB(silent_undamped_rel)を下回れば止める。止めた弦の状態は消さない(打ち直したら、そのまま続きから
   計算する → 切れ目・ぷつっという音が出ない)。損失 FIR の次数は PA1 の 32 → 8(spec の decay)。
+
+PA3: 響板と胴(spec/audio/piano.yaml の soundboard。--synth pa2 で外せる)。13 鍵の弦の出力の和(駒の力の和)を 1 本の
+  フィルタ(ハプシコード A5 と同じ src/audio/soundboard.py のピーキング形 2 次 IIR の縦続)に通す。弦の側には戻さない
+  (駒の動き = PA2 の減衰とうなりはそのまま)。値の決め方は analysis/piano_pa3.py。
+  入口: board_sources に入れた音源は、弦の出力と同じバッファに足してから響板に通す(PA4 の機構音・打弦の雑音のための入口)。
+  body_sources(今は P6 の仮の機構音)は、PA2 と同じく響板を通さずに足す(PA4 で入れ替える)。
 """
 from __future__ import annotations
 
@@ -52,6 +58,7 @@ from numba import njit
 
 from src.audio.mechanism import MechanismParams, MechanismSource
 from src.audio.piano import NEWTON_ITERS, PianoWGParams
+from src.audio.soundboard import Soundboard, SoundboardParams
 from src.audio.piano_temp import PIANO_TEMP_SPEC, load_piano_temp_params
 from src.audio.waveguide import BUF_LEN, Polarization, StringDesign, design_string
 from src.events.types import Event, EventKind
@@ -89,6 +96,7 @@ class UnisonParams:
     silent_undamped_rel: float = 1e-7
     master_gain_db: float = 0.0
     mech: MechanismParams = field(default_factory=MechanismParams)
+    soundboard: SoundboardParams = field(default_factory=SoundboardParams)   # PA3(既定の無効 = PA2 の音)
 
     @property
     def damper_release(self) -> float:
@@ -111,7 +119,17 @@ def unison_key_tables(si: dict) -> tuple[list[float], list[float], list[float]]:
     return [float(x) for x in f1], [float(x) for x in B], [float(x) for x in f0]
 
 
-def load_unison_params(path: str | Path = UNISON_SPEC, **override) -> tuple[UnisonParams, list[str]]:
+def soundboard_params(sb: dict | None) -> SoundboardParams:
+    """spec の soundboard(PA3)→ SoundboardParams。なければ無効(= PA2 の音)。"""
+    if not sb or not sb.get("enabled", False):
+        return SoundboardParams()
+    r = sb["resonances"]
+    return SoundboardParams(enabled=True, freqs_hz=tuple(r["freqs"]), q=tuple(r["q"]), gains_db=tuple(r["gains"]),
+                            output_gain_db=float(sb.get("output_gain", 0.0)), strength=float(sb.get("strength", 1.0)))
+
+
+def load_unison_params(path: str | Path = UNISON_SPEC, pa2: bool = False, **override) -> tuple[UnisonParams, list[str]]:
+    """既定は PA3 の音(PA2 + 響板)。pa2=True で PA2 の音(響板なし、PA2 の全体の音量 output.pa2_master_gain)。"""
     si, assumed = load_spec(path)
     ih, dc, hm, st, dm, vo = si["inharmonicity"], si["decay"], si["hammer"], si["string"], si["damper"], si["voice"]
     un, br = si["unison"], si["bridge"]
@@ -138,7 +156,10 @@ def load_unison_params(path: str | Path = UNISON_SPEC, **override) -> tuple[Unis
                      max_contact=hm["max_contact"], trace_s=hm["trace"], string_out=si["output"]["string_out"],
                      v_ref=vo["ref_velocity"], touch_ramp=dm["touch_ramp"], lift_ramp=dm["lift_ramp"],
                      silent_undamped_rel=vo["silent_undamped_rel"], master_gain_db=float(si["output"]["master_gain"]),
-                     mech=mech)
+                     mech=mech, soundboard=soundboard_params(si.get("soundboard")))
+    if pa2:
+        p = replace(p, soundboard=SoundboardParams(),
+                    master_gain_db=float(si["output"].get("pa2_master_gain", si["output"]["master_gain"])))
     return replace(p, **override), assumed
 
 
@@ -418,6 +439,9 @@ class UnisonSynth:
         self.ref_rms = self._reference_rms() if _calibrate else 1.0
         self.silent = np.full(nk, self.ref_rms * wg.silent_rel)
         self.silent_u = np.full(nk, self.ref_rms * params.silent_undamped_rel)
+        # PA3: 響板(無効なら何もしない)。board_sources = 響板に通す音源の入口(PA4 用。今は空)
+        self.soundboard = Soundboard(self.fs, params.soundboard)
+        self.board_sources: list = []
         self.body_sources: list = []
         if params.mech.enabled:
             self.body_sources.append(MechanismSource(self.fs, params.mech, self.n_keys, wg.lowest_midi, self.ref_rms))
@@ -447,13 +471,17 @@ class UnisonSynth:
     def _reference_rms(self) -> float:
         """C4 を v_ref で打ち、打弦から 1 周期の出力の RMS(PA1 と同じ。3 本の和なので PA1 の約 3 倍)。"""
         wg1 = replace(self.p.wg, n_keys=1)        # C4 の 1 鍵だけ設計する(13 鍵ぶんを設計し直すと起動が遅い)
-        tmp = UnisonSynth(self.fs, replace(self.p, wg=wg1, mech=MechanismParams(), master_gain_db=0.0), _calibrate=False)
+        # 響板なしの弦の大きさを基準にする(止める判定・機構音の大きさを PA2 と同じにするため)
+        tmp = UnisonSynth(self.fs, replace(self.p, wg=wg1, mech=MechanismParams(), master_gain_db=0.0,
+                                           soundboard=SoundboardParams()), _calibrate=False)
         tmp.strike(0, self.p.v_ref)
         y = tmp.render(int(round(self.fs / self.p.f1_table[0])))
         return float(np.sqrt(np.mean(y.astype(float) ** 2)))
 
     # ------------------------------------------------------------------ イベント
     def handle(self, ev: Event) -> None:
+        for src in self.board_sources:
+            src.handle(ev)
         for src in self.body_sources:
             src.handle(ev)
         k = ev.key_id
@@ -534,6 +562,9 @@ class UnisonSynth:
                        self.dt2_m, self.dt_m, self.p.K, self.p.p, self.cs, self.dt,
                        self.st_contact, self.st_fmax, self.st_ncontact, self.st_incontact, self.trace, self.trace_pos,
                        self._u, self._yv, self._Fj, self.d_prev, self.F_prev)
+        for src in self.board_sources:     # PA3: 響板に通す音源(PA4 の入口)
+            src.render_into(out)
+        self.soundboard.process(out)       # PA3: 13 鍵の和を 1 本のフィルタに通す(弦には戻さない)
         for src in self.body_sources:
             src.render_into(out)
         out *= self.master

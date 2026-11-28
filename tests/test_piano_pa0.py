@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "analysis"))
 import piano_pa0 as P  # noqa: E402
 
-pytestmark = pytest.mark.skipif(not P.REF_DIR.exists(), reason="参照音(reference/piano/salamander/)がない")
+pytestmark = [pytest.mark.skipif(not P.REF_DIR.exists(), reason="参照音(reference/piano/salamander/)がない"),
+              pytest.mark.slow]   # PA3: テストの整理
 
 
 @pytest.fixture(scope="module")

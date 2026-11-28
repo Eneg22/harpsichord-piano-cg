@@ -31,6 +31,8 @@ from src.events.detector import KeyEventDetector  # noqa: E402
 from src.events.types import EventKind  # noqa: E402
 from src.physics.jack import KeyJackAssembly, build  # noqa: E402
 
+pytestmark = [pytest.mark.slow]   # PA3: テストの整理
+
 OUT_DIR = Path(__file__).resolve().parent / "output"
 N_CYCLES = 100
 SETTLE_S = 0.3

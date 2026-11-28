@@ -154,6 +154,7 @@ def result():
     return det, a
 
 
+@pytest.mark.smoke
 def test_pluck_count_equals_presses(result):
     _, a = result
     assert a["n_pluck"] == N_CYCLES and a["n_lift"] == N_CYCLES and a["n_touch"] == N_CYCLES

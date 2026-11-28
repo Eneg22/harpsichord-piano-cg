@@ -244,6 +244,7 @@ def test_down_weight(act):
     assert abs(dw - DW_TARGET) <= DW_TOL
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("force_gf", CYCLE_FORCES_GF)
 def test_100_cycles(act, force_gf):
     res = run_cycles(act, force_gf)

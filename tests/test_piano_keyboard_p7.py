@@ -70,6 +70,7 @@ def kbd():
 
 
 # ====================================================================== 1) 1 鍵ずつ 20 回
+@pytest.mark.slow
 def test_each_key_20_presses_events_once(kbd):
     bad = []
     for k in range(kbd.n):
@@ -82,6 +83,7 @@ def test_each_key_20_presses_events_once(kbd):
 
 
 # ====================================================================== 2) 13 鍵を同時に 20 回
+@pytest.mark.slow
 def test_chord_13_keys_20_presses_events_once(kbd):
     bad = []
     for j, (t0, t1) in enumerate(press_cycles(kbd, range(kbd.n), REPS)):
@@ -117,6 +119,7 @@ def test_pedal_held_chord(kbd):
 
 
 # ====================================================================== 4) 隣の鍵が動かない
+@pytest.mark.smoke
 @pytest.mark.parametrize("key,spread", [(0, True), (6, True), (12, True), (6, False)])
 def test_neighbours_stay_still(key, spread):
     """新しく組んだ 13 鍵で(休止の鍵も、眠る前の 80 ms は動いて計算される)、1 鍵だけ 3 回押す。
@@ -204,6 +207,7 @@ def test_fundamental_13_keys_equal_temperament():
     assert max(abs(c) for c in cents) <= F0_TOL_CENTS, cents
 
 
+@pytest.mark.smoke
 def test_synth_has_13_strings():
     pt, _ = load_piano_temp_params()
     syn = PianoTempSynth(FS, pt)
@@ -234,6 +238,7 @@ def test_chord_1000gf_pedal_peak_below_0dbfs():
 
 
 # ====================================================================== 7) 1 ステップの時間
+@pytest.mark.realtime
 def test_13_keys_step_time_chord():
     kb = PianoKeyboard(share_pose=True)
     runs = []
@@ -277,6 +282,7 @@ def realtime_run(kb, seconds: float, seed: int = 7) -> dict:
                 end_lag_ms=float(lag[-100:].max() * 1e3), wall_over_ms=(wall - seconds) * 1e3, n_ev=n_ev)
 
 
+@pytest.mark.realtime
 def test_realtime_keyboard_60s():
     kb = PianoKeyboard(share_pose=True)
     try:

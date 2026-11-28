@@ -2,6 +2,7 @@
 from dataclasses import replace
 
 import numpy as np
+import pytest
 
 from src.audio.mechanism import MechanismSource
 from src.audio.soundboard import SoundboardParams
@@ -25,6 +26,7 @@ def render_events(p, events, dur=0.5):
     return render_offline(events, FS, dur, p).astype(float)
 
 
+@pytest.mark.smoke
 def test_defaults():
     p, assumed = load_waveguide_params()
     assert p.mech.enabled and p.four_ft_db == -2.0                     # human_v1: 4' は既定で有効

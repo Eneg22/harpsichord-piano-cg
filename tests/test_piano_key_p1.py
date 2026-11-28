@@ -209,6 +209,7 @@ def key():
     p.disconnect(cid)
 
 
+@pytest.mark.smoke
 def test_down_weight(key):
     dw = measure_dw(key)
     print(f"DW = {dw:.2f} gf")
@@ -231,6 +232,7 @@ def test_dip_medium_force(key):
     assert abs(r.hold_dip * 1e3 - DIP_TARGET_MM) <= DIP_TOL_MM
 
 
+@pytest.mark.slow
 def test_100_cycles(key):
     res, ev, _ = run_cycles(key)
     kp = key.kp

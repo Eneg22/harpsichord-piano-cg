@@ -212,6 +212,7 @@ def test_rest_clear_of_backcheck(act):
     assert act.backcheck_gap() > 0.5e-3 and act.check_force == 0
 
 
+@pytest.mark.smoke
 def test_one_strike_per_press(sweep):
     for r in sweep:
         s = r.first

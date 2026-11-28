@@ -1,3 +1,4 @@
+import pytest
 """A5: 響板フィルタのテスト(ヘッドレス、音は出さない)。"""
 from dataclasses import replace
 
@@ -15,6 +16,7 @@ def pluck(t, k=0):
     return [Event(EventKind.DAMPER_LIFT, t - 0.02, 0.0, k, 0), Event(EventKind.PLUCK, t, 0.0, k, 0)]
 
 
+@pytest.mark.smoke
 def test_default_has_soundboard_and_a3_removes_it():
     p, assumed = load_waveguide_params()
     assert p.soundboard.enabled and len(p.soundboard.freqs_hz) == len(p.soundboard.q) == len(p.soundboard.gains_db)

@@ -256,6 +256,7 @@ def act_p4b():
     p.disconnect(cid)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("force_gf", CYCLE_FORCES_GF)
 def test_100_cycles(act_p4b, force_gf):
     """押す→離すを 100 回: 毎回打弦し、鍵が戻り、ジャックがナックルの下に戻る。

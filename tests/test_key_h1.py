@@ -181,6 +181,7 @@ def result():
     return r, a
 
 
+@pytest.mark.smoke
 def test_dip_reaches_spec(result):
     r, a = result
     lo, hi = (1 - DIP_TOL) * r.spec_dip_mm, (1 + DIP_TOL) * r.spec_dip_mm

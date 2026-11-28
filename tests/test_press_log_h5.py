@@ -5,6 +5,8 @@ pytest: .venv/bin/python -m pytest tests/test_press_log_h5.py
 """
 from __future__ import annotations
 
+import pytest
+
 import pickle
 import sys
 from pathlib import Path
@@ -52,6 +54,7 @@ def test_muted_counts_pluck_as_sounded():
     assert presses[0].result == OK
 
 
+@pytest.mark.smoke
 def test_event_survives_pickle():
     """別プロセスへは Pipe(pickle)で送る。種類・時刻・付加情報がそのまま届くこと。"""
     e = Event(K.PLUCK, 1.234, 5.678, 0, 0, dict(release_speed=0.1, pluck_pos=None))

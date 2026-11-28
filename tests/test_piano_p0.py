@@ -45,6 +45,7 @@ def _ok(c, gf):
 
 
 # ====================================================================== 1) 変わってはいけないもの
+@pytest.mark.slow
 def test_invariants_match_baseline():
     base = json.loads(INV.BASELINE.read_text())
     rows = INV.compare(INV.measure(), base)
@@ -70,6 +71,7 @@ def _single_trajectory(script, seconds):
         p.disconnect(cid)
 
 
+@pytest.mark.smoke
 def test_rack_key_matches_single_key_and_neighbours_stay():
     """13 本のうち鍵 0 だけ押す。鍵 0 の動きは 1 鍵と同じ、鍵 1〜12 は休止の姿勢から動かない。"""
     seconds = 3.0
@@ -108,6 +110,7 @@ def _per_press_counts(ev, key, windows):
     return out
 
 
+@pytest.mark.slow
 def test_single_key_100_presses_events_once_each():
     """1 鍵、押す力を 60〜1000 gf で変えながら 100 回(押す 0.3 s、離す 0.4 s。離している間に眠る)。"""
     from src.events.piano_events import PianoEventLayer
@@ -139,6 +142,7 @@ def test_single_key_100_presses_events_once_each():
     assert rest > (SLEEP_STEPS + 50) * 1e-3
 
 
+@pytest.mark.slow
 def test_rack_13_keys_events_once_each():
     """13 本、鍵ごとに押す力と時刻をずらして 30 回ずつ(鍵 i は 7·i ms 遅れて、60〜1000 gf)。"""
     n, reps, hold, period = 13, 30, 0.3, 0.75
@@ -161,6 +165,7 @@ def test_rack_13_keys_events_once_each():
 
 
 # ====================================================================== 4) 13 本の 1 ステップの時間
+@pytest.mark.realtime
 @pytest.mark.parametrize("kind", ["all", "random"])
 def test_13_keys_step_time_target(kind):
     # 3 秒 × 3 回の中央値(ほかのアプリの割り込みで、1 回の 99 パーセンタイルが数百 µs ぶれるため。各回の値も記録する)
@@ -184,6 +189,7 @@ def test_13_keys_step_time_target(kind):
 
 
 # ====================================================================== 5) 実時間 60 秒
+@pytest.mark.realtime
 def test_realtime_13_keys_60s_lag_zero():
     """物理のプロセスと同じ待ち方(wait_until)で 13 本を 60 秒。遅れ = 1 ステップの計算が終わった時刻 − そのステップの予定の時刻。
     P7 の 0 の基準: 最大の遅れ ≤ 25 ms、遅れたステップ ≤ 0.5 %、最後に遅れが残っていないこと(元は最大 1 ms 未満)。"""

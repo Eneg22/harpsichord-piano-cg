@@ -37,6 +37,7 @@ def test_design_pitch_and_stability(fs, dispersion):
         assert np.all((r > 0.9) & (r < 1.1)), (d.name, r.min(), r.max())
 
 
+@pytest.mark.smoke
 def test_pitch_measured_c4_c5():
     """合成した音の第 1 倍音の周波数(長い FFT の山)が ±2 セント以内。
 

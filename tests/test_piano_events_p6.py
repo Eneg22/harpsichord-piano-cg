@@ -426,6 +426,7 @@ def cycles(rig):
     return {f: run_cycles(rig, f) for f in CYCLE_FORCES_GF}
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("force_gf", CYCLE_FORCES_GF)
 def test_100_cycles_each_event_once(cycles, force_gf):
     res = cycles[force_gf]
@@ -445,6 +446,7 @@ def test_pedal_held(rig):
     assert up[K.DAMPER_TOUCH] == 1 and up[K.PEDAL_UP] == 1
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("force_gf", CYCLE_FORCES_GF)
 @pytest.mark.parametrize("back_mm", (6.0, 8.0))
 def test_partial_return_restrike(rig, force_gf, back_mm):
@@ -456,6 +458,7 @@ def test_partial_return_restrike(rig, force_gf, back_mm):
     assert all(x["phys"] == 1 and x["strikes"] == 1 for x in r["rows"])
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("force_gf", CYCLE_FORCES_GF)
 def test_fast_repeat(rig, force_gf):
     """周期 300 ms の連打(P4b: 10 回とも打弦 1 回になる最短の周期は 120 gf 200 ms、400 gf 300 ms)。"""
@@ -471,6 +474,7 @@ def sounds(rig):
     return {(f, ped): measure_sound(rig, f, ped, pt, ps) for f in FORCES_GF for ped in (False, True)}
 
 
+@pytest.mark.slow
 def test_loudness_and_brightness_increase(sounds):
     rr = sorted((s for (f, ped), s in sounds.items() if not ped), key=lambda s: s.velocity)
     for s in rr:
@@ -482,6 +486,7 @@ def test_loudness_and_brightness_increase(sounds):
     assert [s.force_gf for s in rr] == sorted(s.force_gf for s in rr)   # 速さは押す力の順(P4b と同じ)
 
 
+@pytest.mark.slow
 def test_damper_stops_sound(sounds):
     for f in FORCES_GF:
         s, sp = sounds[(f, False)], sounds[(f, True)]
@@ -492,6 +497,7 @@ def test_damper_stops_sound(sounds):
         assert pedal_drop(sp, s.t_touch, s.t40_s) < 10.0   # ペダル中は止まらない(同じ時間で 10 dB も下がらない)
 
 
+@pytest.mark.slow
 def test_fundamental_frequency():
     pt, _ = load_piano_temp_params()
     f, f_design = measure_f0(string_params())
@@ -500,6 +506,7 @@ def test_fundamental_frequency():
     assert abs(c) <= F0_TOL_CENTS
 
 
+@pytest.mark.slow
 def test_harpsichord_level_constant_piano_level_varies(sounds):
     hl = [x for x in harpsichord_levels() if not math.isnan(x[1])]
     pl = [s.peak_db for (f, ped), s in sounds.items() if not ped]
@@ -509,6 +516,7 @@ def test_harpsichord_level_constant_piano_level_varies(sounds):
     assert max(pl) - min(pl) >= 10.0
 
 
+@pytest.mark.realtime
 @pytest.mark.skipif(not audio_available(), reason="音声の出力デバイスがない(または P6_NO_AUDIO)")
 def test_realtime_latency():
     rows, info = realtime_latency()

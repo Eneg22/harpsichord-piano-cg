@@ -236,6 +236,7 @@ def cycles(act):
     return {f: run_cycles(act, f) for f in CYCLE_FORCES_GF}
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("force_gf", CYCLE_FORCES_GF)
 def test_100_cycles_no_pedal(cycles, act, force_gf):
     """ペダルなしで押す→離すを 100 回: 毎回 打弦 1 回、打弦より前にダンパーが離れる、離したあと弦に戻る、鍵が戻る。"""

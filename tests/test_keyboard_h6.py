@@ -344,6 +344,7 @@ def test_layout_left_c4_right_c5():
         p.disconnect(cid)
 
 
+@pytest.mark.slow
 def test_each_key_lift_pluck_touch_every_cycle(results):
     cyc = results[0]
     assert not cyc["failures"], cyc["failures"][:5]
@@ -351,21 +352,25 @@ def test_each_key_lift_pluck_touch_every_cycle(results):
         assert r["ok_cycles"] == N_CYCLES, r
 
 
+@pytest.mark.slow
 def test_event_ids_belong_to_pressed_key(results):
     for r in results[0]["rows"]:
         assert r["wrong_id"] == 0 and r["other_key_events"] == 0, r
 
 
+@pytest.mark.slow
 def test_neighbors_do_not_move(results):
     for r in results[0]["rows"]:
         assert r["others_dip_max_um"] < NEIGHBOR_MAX_UM and r["others_jack_max_um"] < NEIGHBOR_MAX_UM, r
 
 
+@pytest.mark.slow
 def test_chords_all_keys_pluck(results):
     for r in results[1]:
         assert r["plucked"] == r["keys"] and not r["stray_keys"], r
 
 
+@pytest.mark.slow
 def test_glissando_no_missing(results):
     for r in results[2]:
         if r["interval_ms"] == GLISS_JUDGED_MS:

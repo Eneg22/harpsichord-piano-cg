@@ -65,12 +65,14 @@ def five_notes():
     return out
 
 
+@pytest.mark.slow
 def test_f0_mean_of_3_strings_within_2_cents(five_notes, targets):
     err = {n: five_notes[n]["cents_f1_et440"] - targets["notes"][n]["first_partial_cents_vs_et440"]["value"] for n in P.NOTES}
     print("f1 - target [cents]:", {n: round(e, 3) for n, e in err.items()})
     assert all(abs(e) <= 2.0 for e in err.values()), err
 
 
+@pytest.mark.slow
 def test_B_within_10_percent(five_notes, targets):
     ratio = {n: five_notes[n]["B"] / targets["notes"][n]["B"]["value"] for n in P.NOTES}
     print("B / target:", {n: round(r, 4) for n, r in ratio.items()})
@@ -93,6 +95,7 @@ def c4_decay():
     return nv
 
 
+@pytest.mark.slow
 def test_c4_early_late_ratio(c4_decay, targets):
     tg = targets["pa2_two_stage_beating"]["notes"]["C4"]["note_value"]["early_late_ratio"]
     q = c4_decay["early_late_ratio"] / tg
@@ -100,6 +103,7 @@ def test_c4_early_late_ratio(c4_decay, targets):
     assert 0.5 <= q <= 2.0, q
 
 
+@pytest.mark.slow
 def test_c4_beat_period(c4_decay, targets):
     tg = targets["pa2_two_stage_beating"]["notes"]["C4"]["note_value"]["beat_period_s"]
     assert c4_decay["beat_period_s"] is not None
@@ -123,21 +127,25 @@ def c4_forces():
     return out
 
 
+@pytest.mark.slow
 def test_c4_level_range(c4_forces):
     rng = c4_forces[-1]["peak_dbfs"] - c4_forces[0]["peak_dbfs"]
     assert 15.0 <= rng <= 30.0, rng
 
 
+@pytest.mark.slow
 def test_c4_brightness_ratio(c4_forces):
     ratio = c4_forces[-1]["centroid_hz"] / c4_forces[0]["centroid_hz"]
     assert ratio >= 1.6, ratio
 
 
+@pytest.mark.slow
 def test_c4_slope_flattens_monotonically(c4_forces):
     s = [r["slope_all_db_oct"] for r in c4_forces]
     assert all(b > a for a, b in zip(s, s[1:])), s
 
 
+@pytest.mark.smoke
 def test_damper_stops_all_3_strings():
     """音源を直接: 打って 1 s 後に damper_touch。0.5 s 後に、3 本それぞれの遅延線の RMS が 40 dB 以上下がっている。"""
     pn, _ = load_unison_params()
@@ -156,6 +164,7 @@ def test_damper_stops_all_3_strings():
     assert np.all(drop <= -40.0), drop
 
 
+@pytest.mark.slow
 def test_damper_physics_no_pedal_stops_pedal_rings():
     pn, _ = load_unison_params()
     d = Q.damper_stop(pn, pedal=False)
@@ -175,6 +184,7 @@ def test_chord_1000gf_pedal_peak_below_0dbfs():
     assert peak < 0.0
 
 
+@pytest.mark.realtime
 def test_callback_compute_13_keys_offline():
     pn, _ = load_unison_params()
     cb = Q.callback_time(UnisonSynth, pn)
@@ -193,6 +203,7 @@ def audio_available() -> bool:
         return False
 
 
+@pytest.mark.realtime
 @pytest.mark.skipif(not audio_available(), reason="音声の出力デバイスがない(または P6_NO_AUDIO)")
 def test_realtime_audio_13_keys_latency_and_callback():
     """PA1 のテストと同じ: 実際の音声プロセスに hammer_strike を送る(13 鍵同時 × 4 回、連打 1 鍵 20 回 50 ms おき)。"""

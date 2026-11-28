@@ -60,12 +60,14 @@ def five_notes():
     return {note: A.analyze_y(synth_strike(P.SYN_KEY[note], V_200GF), note, OUT / f"test_{note}.wav") for note in P.NOTES}
 
 
+@pytest.mark.slow
 def test_f0_within_2_cents_of_targets(five_notes, targets):
     err = {n: five_notes[n]["cents_f1_et440"] - targets[n]["first_partial_cents_vs_et440"]["value"] for n in P.NOTES}
     print("f1 - target [cents]:", {n: round(e, 3) for n, e in err.items()})
     assert all(abs(e) <= F0_TOL_CENTS for e in err.values()), err
 
 
+@pytest.mark.slow
 def test_B_within_10_percent_of_targets(five_notes, targets):
     ratio = {n: five_notes[n]["B"] / targets[n]["B"]["value"] for n in P.NOTES}
     print("B / target:", {n: round(r, 4) for n, r in ratio.items()})
@@ -89,23 +91,27 @@ def c4_forces():
     return out
 
 
+@pytest.mark.slow
 def test_c4_slope_flattens_monotonically(c4_forces):
     s = [r["slope_all_db_oct"] for r in c4_forces]
     assert all(b > a for a, b in zip(s, s[1:])), s
 
 
+@pytest.mark.slow
 def test_c4_slope_80gf_and_1000gf(c4_forces):
     s80, s1k = c4_forces[0]["slope_all_db_oct"], c4_forces[-1]["slope_all_db_oct"]
     assert s80 <= -20.0, s80
     assert abs(s1k - (-14.0)) <= 3.0, s1k
 
 
+@pytest.mark.slow
 def test_c4_brightness_ratio(c4_forces):
     ratio = c4_forces[-1]["centroid_hz"] / c4_forces[0]["centroid_hz"]
     print(f"centroid 1000/80 gf = {ratio:.3f}")
     assert ratio >= 1.8, ratio
 
 
+@pytest.mark.slow
 def test_c4_level_range(c4_forces):
     rng = c4_forces[-1]["peak_dbfs"] - c4_forces[0]["peak_dbfs"]
     print(f"peak range 80 -> 1000 gf = {rng:.2f} dB")
@@ -121,6 +127,7 @@ def test_chord_1000gf_pedal_peak_below_0dbfs():
     assert peak < 0.0
 
 
+@pytest.mark.realtime
 def test_callback_compute_13_keys_offline():
     pn, _ = load_piano_params()
     cb = A.callback_time(pn)
@@ -139,6 +146,7 @@ def audio_available() -> bool:
         return False
 
 
+@pytest.mark.realtime
 @pytest.mark.skipif(not audio_available(), reason="音声の出力デバイスがない(または P6_NO_AUDIO)")
 def test_realtime_audio_13_keys_latency_and_callback():
     """実際の音声プロセス(GUI と同じ AudioProcess)に hammer_strike を送る: 13 鍵同時 × 4 回、連打(1 鍵 20 回、50 ms おき)。"""

@@ -332,6 +332,7 @@ def cycles(act):
     return {f: run_cycles(act, f) for f in CYCLE_FORCES_GF}
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("force_gf", CYCLE_FORCES_GF)
 def test_100_cycles(cycles, force_gf):
     """押す→離すを 100 回: 毎回 打弦 1 回、鍵が休止に戻る、ジャックがナックルの下に戻る、貫通・暴れなし。"""
@@ -343,6 +344,7 @@ def test_100_cycles(cycles, force_gf):
     assert not bad
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("force_gf", CYCLE_FORCES_GF)
 def test_100_cycles_key_events_once(cycles, force_gf):
     """100 回のそれぞれで、鍵の最下点(key_bottom)と休止(key_rest)がそれぞれ 1 回(PianoKeyContacts。P6 の離れのしきい値 0.5 mm)。

@@ -30,6 +30,8 @@ from src.physics.plectrum import PlectrumMonitor  # noqa: E402
 from src.physics.tongue import TongueMonitor  # noqa: E402
 from src.physics.units import GRAVITY_STD  # noqa: E402
 
+pytestmark = [pytest.mark.slow]   # PA3: テストの整理
+
 OUT_DIR = Path(__file__).resolve().parent / "output"
 N_CYCLES = 100
 SETTLE_S = 0.3
