@@ -194,7 +194,7 @@ def two_stage(t, L, floor_db, note_end):
 
 # ====================================================================== 打弦の直後の雑音
 
-def attack_residual(m, sr, onset_s, f0, B, t0=0.0, win=NOISE_WIN_S, f_top=10000.0):
+def attack_residual(m, sr, onset_s, f0, B, t0=0.0, win=NOISE_WIN_S, f_top=10000.0, keep_resid=False):
     """[t0, t0+win] の区間で、倍音の周波数(B の式)の正弦波(大きさが時間で直線的に変わってよい)を最小二乗で引き、
     残り(倍音以外)の大きさとスペクトルを出す。20 ms の窓では FFT で倍音の間を分けられない(主ローブ ±100 Hz)ので、
     周波数を決めたあてはめで分ける。倍音の周波数のわずかな揺れ(打弦直後の音高の変化)も残りに入る(過大評価の側)。"""
@@ -226,6 +226,8 @@ def attack_residual(m, sr, onset_s, f0, B, t0=0.0, win=NOISE_WIN_S, f_top=10000.
         bands[str(fc)] = float(10 * np.log10(R[sel].sum() + 1e-30))
     out["res_band_db"] = bands
     out["res_centroid_hz"] = float((R * fr).sum() / (R.sum() + 1e-30))
+    if keep_resid:       # PA4: グラフ用に、残りの波形と区間全体のエネルギーも返す
+        out["_resid"], out["_e_tot"] = r, e_tot
     return out
 
 

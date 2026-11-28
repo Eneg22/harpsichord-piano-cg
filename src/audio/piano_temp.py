@@ -67,6 +67,18 @@ class PianoTempParams:
         return min(self.max_amp, (max(v, 0.0) / self.v_ref) ** self.amp_exp)
 
 
+def mech_params_from_spec(mc: dict) -> MechanismParams:
+    """spec の mechanism(SI に変換済み)→ MechanismParams。PA4 の spec/audio/piano.yaml の mechanism も同じ形で読む。"""
+    snd = tuple((name, MechSound(level_db=d["level"], speed_dependent=bool(d["speed_dependent"]), contact_s=d["contact"],
+                                 modes_hz=tuple(d["modes"]), T60_s=tuple(d["T60"]), amps_db=tuple(d["amps"]),
+                                 noise_db=d["noise"], noise_lo_hz=d["noise_low"], noise_hi_hz=d["noise_high"],
+                                 noise_decay_s=d["noise_decay"]))
+                for name, d in mc["sounds"].items())
+    return MechanismParams(enabled=bool(mc["enabled"]), ref_speed=mc["ref_speed"], speed_exp=mc["speed_exponent"],
+                           max_gain=mc["max_gain"], key_spread=mc["key_spread"], seed=int(mc["seed"]),
+                           ir_len_s=mc["shape_length"], sounds=snd)
+
+
 def load_piano_temp_params(path: str | Path = PIANO_TEMP_SPEC, **override) -> tuple[PianoTempParams, list[str]]:
     si, assumed = load_spec(path)
     pt, ih, dc, hm, dm, vo = si["pitch"], si["inharmonicity"], si["decay"], si["hammer"], si["damper"], si["voice"]
@@ -80,15 +92,7 @@ def load_piano_temp_params(path: str | Path = PIANO_TEMP_SPEC, **override) -> tu
         fir_half=int(dc["loss_fir_half_order"]), max_loop_gain=dc["max_loop_gain"],
         beta=0.12, rms=hm["rms"], max_harmonic_hz=20000.0,   # beta・max_harmonic は design_string の励振(使わない)のための値
         damper_T60=dm["T60"], damper_ramp=dm["touch_ramp"], silent_rel=vo["silent_rel"])
-    mc = si["mechanism"]
-    snd = tuple((name, MechSound(level_db=d["level"], speed_dependent=bool(d["speed_dependent"]), contact_s=d["contact"],
-                                 modes_hz=tuple(d["modes"]), T60_s=tuple(d["T60"]), amps_db=tuple(d["amps"]),
-                                 noise_db=d["noise"], noise_lo_hz=d["noise_low"], noise_hi_hz=d["noise_high"],
-                                 noise_decay_s=d["noise_decay"]))
-                for name, d in mc["sounds"].items())
-    mech = MechanismParams(enabled=bool(mc["enabled"]), ref_speed=mc["ref_speed"], speed_exp=mc["speed_exponent"],
-                           max_gain=mc["max_gain"], key_spread=mc["key_spread"], seed=int(mc["seed"]),
-                           ir_len_s=mc["shape_length"], sounds=snd)
+    mech = mech_params_from_spec(si["mechanism"])
     p = PianoTempParams(wg=wg, first_partial_exact=bool(pt["first_partial_exact"]), v_ref=hm["ref_velocity"],
                         rms=hm["rms"], amp_exp=hm["amp_exponent"], width_ref=hm["width_ref"], width_exp=hm["width_exponent"],
                         width_min=hm["width_min"], width_max=hm["width_max"], width_steps=int(hm["width_steps"]),

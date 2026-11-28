@@ -1,4 +1,6 @@
 """PA2: ピアノの音(13 鍵 C4〜C5、1 音 3 本の弦 + 駒)。仕様: spec/audio/piano.yaml。PA1(1 音 1 弦)は src/audio/piano.py。
+PA3 で響板(render の最後に 13 鍵の和を通す)、PA4 で打弦の雑音(src/audio/piano_noise.py)と響板を通る機構音を足した
+(どちらも board_sources から響板の入口に入る)。
 
 PA1 からの変更は 3 つ: (1) 1 音 3 本の弦(わずかに調律をずらす)、(2) 3 本が駒(ブリッジ)の共通の端でつながる、
 (3) ハンマーが 3 本に同時に当たる。弦 1 本のループ(遅延線・損失 FIR・分散・Thiran・ダンパー・打点)は PA1 と同じ
@@ -59,7 +61,8 @@ from numba import njit
 from src.audio.mechanism import MechanismParams, MechanismSource
 from src.audio.piano import NEWTON_ITERS, PianoWGParams
 from src.audio.soundboard import Soundboard, SoundboardParams
-from src.audio.piano_temp import PIANO_TEMP_SPEC, load_piano_temp_params
+from src.audio.piano_noise import StrikeNoiseParams, StrikeNoiseSource
+from src.audio.piano_temp import PIANO_TEMP_SPEC, load_piano_temp_params, mech_params_from_spec
 from src.audio.waveguide import BUF_LEN, Polarization, StringDesign, design_string
 from src.events.types import Event, EventKind
 from src.physics.key import PROJECT_ROOT
@@ -97,6 +100,8 @@ class UnisonParams:
     master_gain_db: float = 0.0
     mech: MechanismParams = field(default_factory=MechanismParams)
     soundboard: SoundboardParams = field(default_factory=SoundboardParams)   # PA3(既定の無効 = PA2 の音)
+    strike_noise: StrikeNoiseParams = field(default_factory=StrikeNoiseParams)   # PA4(既定の無効 = PA3 の音)
+    mech_through_board: bool = False   # PA4: 機構音を響板に通す(False = PA3 まで: 響板の後に足す)
 
     @property
     def damper_release(self) -> float:
@@ -128,8 +133,22 @@ def soundboard_params(sb: dict | None) -> SoundboardParams:
                             output_gain_db=float(sb.get("output_gain", 0.0)), strength=float(sb.get("strength", 1.0)))
 
 
-def load_unison_params(path: str | Path = UNISON_SPEC, pa2: bool = False, **override) -> tuple[UnisonParams, list[str]]:
-    """既定は PA3 の音(PA2 + 響板)。pa2=True で PA2 の音(響板なし、PA2 の全体の音量 output.pa2_master_gain)。"""
+def strike_noise_params(sn: dict | None, v_ref: float) -> StrikeNoiseParams:
+    """spec の strike_noise(PA4)→ StrikeNoiseParams。なければ無効(= PA3 の音)。"""
+    if not sn or not sn.get("enabled", False):
+        return StrikeNoiseParams()
+    b = sn["bands"]
+    return StrikeNoiseParams(enabled=True, bands_hz=tuple(b["centers"]), gains_db=tuple(b["gains"]), T60_s=tuple(b["T60"]),
+                             attack_s=sn["attack"], hf_split_hz=sn["hf_split"], level_db=sn["level"], v_ref=v_ref,
+                             speed_exp=sn["speed_exponent"], hf_extra_exp=sn["hf_extra_exponent"], max_gain=sn["max_gain"],
+                             seed=int(sn["seed"]), length_s=sn["shape_length"])
+
+
+def load_unison_params(path: str | Path = UNISON_SPEC, pa2: bool = False, pa3: bool = False,
+                       **override) -> tuple[UnisonParams, list[str]]:
+    """既定は PA4 の音(PA3 + 打弦の雑音 + 響板を通る機構音)。
+    pa3=True で PA3 の音(打弦の雑音なし、機構音は P6 の仮の音を響板の後に足す、PA3 の全体の音量 output.pa3_master_gain)。
+    pa2=True で PA2 の音(さらに響板なし、PA2 の全体の音量 output.pa2_master_gain)。"""
     si, assumed = load_spec(path)
     ih, dc, hm, st, dm, vo = si["inharmonicity"], si["decay"], si["hammer"], si["string"], si["damper"], si["voice"]
     un, br = si["unison"], si["bridge"]
@@ -148,7 +167,10 @@ def load_unison_params(path: str | Path = UNISON_SPEC, pa2: bool = False, **over
     det = det - det.mean()                               # 3 本の平均の音高 = 目標
     gap = tuple(float(x) for x in hm["string_gap"][:ns])
     mu = st["mass"] / st["length"]
-    mech = load_piano_temp_params(PIANO_TEMP_SPEC)[0].mech
+    # 機構音: PA4 は spec/audio/piano.yaml の mechanism(響板を通す)。sounds がなければ P6 の仮の音(piano_temp.yaml)
+    mc = si.get("mechanism", {})
+    mech_temp = load_piano_temp_params(PIANO_TEMP_SPEC)[0].mech
+    mech = mech_params_from_spec(mc) if "sounds" in mc else mech_temp
     p = UnisonParams(wg=wg, f1_table=tuple(f1), n_strings=ns, detune_cents=tuple(float(x) for x in det),
                      G=br["conductance"], K_b=br["stiffness"], G_exp=br.get("conductance_pitch_exp", 0.0),
                      K_b_exp=br.get("stiffness_pitch_exp", 0.0), T60_exp_pitch=dc.get("T60_pitch_exp", 0.0), hammer_mass=hm["mass"], K=hm["K"], p=hm["p"],
@@ -156,10 +178,16 @@ def load_unison_params(path: str | Path = UNISON_SPEC, pa2: bool = False, **over
                      max_contact=hm["max_contact"], trace_s=hm["trace"], string_out=si["output"]["string_out"],
                      v_ref=vo["ref_velocity"], touch_ramp=dm["touch_ramp"], lift_ramp=dm["lift_ramp"],
                      silent_undamped_rel=vo["silent_undamped_rel"], master_gain_db=float(si["output"]["master_gain"]),
-                     mech=mech, soundboard=soundboard_params(si.get("soundboard")))
+                     mech=mech, soundboard=soundboard_params(si.get("soundboard")),
+                     strike_noise=strike_noise_params(si.get("strike_noise"), vo["ref_velocity"]),
+                     mech_through_board=bool(mc.get("through_board", False)))
+    if pa2 or pa3:
+        # PA3 まで: 打弦の雑音なし、機構音は P6 の仮の音を響板の後に足す
+        key = "pa2_master_gain" if pa2 else "pa3_master_gain"
+        p = replace(p, strike_noise=StrikeNoiseParams(), mech=mech_temp, mech_through_board=False,
+                    master_gain_db=float(si["output"].get(key, si["output"]["master_gain"])))
     if pa2:
-        p = replace(p, soundboard=SoundboardParams(),
-                    master_gain_db=float(si["output"].get("pa2_master_gain", si["output"]["master_gain"])))
+        p = replace(p, soundboard=SoundboardParams())
     return replace(p, **override), assumed
 
 
@@ -439,12 +467,17 @@ class UnisonSynth:
         self.ref_rms = self._reference_rms() if _calibrate else 1.0
         self.silent = np.full(nk, self.ref_rms * wg.silent_rel)
         self.silent_u = np.full(nk, self.ref_rms * params.silent_undamped_rel)
-        # PA3: 響板(無効なら何もしない)。board_sources = 響板に通す音源の入口(PA4 用。今は空)
+        # PA3: 響板(無効なら何もしない)。board_sources = 響板に通す音源(PA4: 打弦の雑音・機構音)、
+        # body_sources = 響板の後に足す音源(PA3 までの機構音。--synth pa3 / pa2 で使う)
         self.soundboard = Soundboard(self.fs, params.soundboard)
         self.board_sources: list = []
         self.body_sources: list = []
+        if params.strike_noise.enabled:
+            self.board_sources.append(StrikeNoiseSource(self.fs, params.strike_noise, self.n_keys, wg.lowest_midi,
+                                                        self.ref_rms))
         if params.mech.enabled:
-            self.body_sources.append(MechanismSource(self.fs, params.mech, self.n_keys, wg.lowest_midi, self.ref_rms))
+            src = MechanismSource(self.fs, params.mech, self.n_keys, wg.lowest_midi, self.ref_rms)
+            (self.board_sources if params.mech_through_board else self.body_sources).append(src)
         self.render(16)   # numba のコンパイル(キャッシュ済みならすぐ)
 
     def ratio(self, k: int) -> float:
@@ -473,7 +506,8 @@ class UnisonSynth:
         wg1 = replace(self.p.wg, n_keys=1)        # C4 の 1 鍵だけ設計する(13 鍵ぶんを設計し直すと起動が遅い)
         # 響板なしの弦の大きさを基準にする(止める判定・機構音の大きさを PA2 と同じにするため)
         tmp = UnisonSynth(self.fs, replace(self.p, wg=wg1, mech=MechanismParams(), master_gain_db=0.0,
-                                           soundboard=SoundboardParams()), _calibrate=False)
+                                           soundboard=SoundboardParams(), strike_noise=StrikeNoiseParams()),
+                          _calibrate=False)
         tmp.strike(0, self.p.v_ref)
         y = tmp.render(int(round(self.fs / self.p.f1_table[0])))
         return float(np.sqrt(np.mean(y.astype(float) ** 2)))
@@ -562,7 +596,7 @@ class UnisonSynth:
                        self.dt2_m, self.dt_m, self.p.K, self.p.p, self.cs, self.dt,
                        self.st_contact, self.st_fmax, self.st_ncontact, self.st_incontact, self.trace, self.trace_pos,
                        self._u, self._yv, self._Fj, self.d_prev, self.F_prev)
-        for src in self.board_sources:     # PA3: 響板に通す音源(PA4 の入口)
+        for src in self.board_sources:     # PA4: 響板に通す音源(打弦の雑音・機構音)
             src.render_into(out)
         self.soundboard.process(out)       # PA3: 13 鍵の和を 1 本のフィルタに通す(弦には戻さない)
         for src in self.body_sources:
@@ -573,9 +607,10 @@ class UnisonSynth:
 
 def render_offline(events: list[Event], fs: float, duration: float, params: UnisonParams, mech: bool = True,
                    synth_out: list | None = None) -> np.ndarray:
-    """イベントを t_sim のフレームに正確に置いて合成する(PA1 の render_offline と同じ形)。"""
+    """イベントを t_sim のフレームに正確に置いて合成する(PA1 の render_offline と同じ形)。
+    mech=False で機構音と打弦の雑音(PA4)を外す(弦の音だけを測るとき)。"""
     if not mech:
-        params = replace(params, mech=MechanismParams())
+        params = replace(params, mech=MechanismParams(), strike_noise=StrikeNoiseParams())
     syn = UnisonSynth(fs, params)
     if synth_out is not None:
         synth_out.append(syn)

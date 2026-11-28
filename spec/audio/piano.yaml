@@ -1,6 +1,9 @@
-# PA3: ピアノの音(13 鍵 C4〜C5、1 音 3 本の弦 + 響板)。src/audio/piano_unison.py が読む。
-# PA3 で足したもの: soundboard(響板と胴)、output.master_gain_db の決め直し。PA2 の音は --synth pa2
-# (soundboard を外し、output.pa2_master_gain_db を使う。load_unison_params(pa2=True))。
+# PA4: ピアノの音(13 鍵 C4〜C5、1 音 3 本の弦 + 響板 + 打弦の雑音 + 機構音)。src/audio/piano_unison.py が読む。
+# PA4 で足したもの: strike_noise(打弦の雑音)、mechanism(鍵の底・鍵の戻りの音。響板を通す)、output.master_gain_db の決め直し。
+# PA3 の音は --synth pa3(strike_noise を外し、機構音は P6 の仮の音 spec/audio/piano_temp.yaml を響板の後に足し、
+# output.pa3_master_gain_db を使う。load_unison_params(pa3=True))。
+# PA3 で足したもの: soundboard(響板と胴)。PA2 の音は --synth pa2
+# (さらに soundboard を外し、output.pa2_master_gain_db を使う。load_unison_params(pa2=True))。
 # PA1 の値(1 音 1 弦)は spec/audio/piano_pa1.yaml に写して残した(src/audio/piano.py、--synth pa1)。仮の音は spec/audio/piano_temp.yaml。
 #
 # PA1 からの変更:
@@ -17,8 +20,12 @@
 
 output:
   master_gain_db:
+    value: -25.7
+    assumed: true   # PA4 の全体の音量。13 鍵を 1000 gf・ペダルありで同時に弾いたピーク(0 dB で +22.7 dBFS、analysis/piano_pa4.py)
+                    # → −3 dBFS 前後にするため −25.7 dB(→ 約 −3.0 dBFS)。打弦の雑音と響板を通した機構音で PA3(+22.6)より 0.2 dB 大きい
+  pa3_master_gain_db:
     value: -25.5
-    assumed: true   # PA3 の全体の音量。13 鍵を 1000 gf・ペダルありで同時に弾いたピーク(0 dB で +22.6 dBFS、
+    assumed: true   # PA3 の全体の音量(--synth pa3 で使う)。13 鍵を 1000 gf・ペダルありで同時に弾いたピーク(0 dB で +22.6 dBFS、
                     # analysis/piano_pa3.py)→ −3 dBFS 前後にするため −25.5 dB(→ 約 −2.9 dBFS)。響板で PA2(+21.4)より
                     # 1.2 dB 大きい(250 Hz〜1 kHz の持ち上げ。ピークは低い倍音で決まる)
   pa2_master_gain_db:
@@ -209,8 +216,102 @@ voice:
     value: 2000
     assumed: true   # PA1 と同じ
 
+strike_noise:
+  # PA4: 打弦の雑音(ハンマーが弦に当たった瞬間の「コツッ」)。hammer_strike で鳴らす。作り方は src/audio/piano_noise.py の冒頭。
+  # オクターブ帯ごとの短く減衰する帯域雑音の和(鍵ごとに種の違う雑音。起動時に形を作り、イベントで足すだけ)。響板を通す。
+  # 目標(PA0、analysis/targets/piano_targets.yaml の attack_noise_*): 打弦直後 20 ms の倍音以外の部分。C4 v8 で全体の −11.6 dB、
+  #   帯の形(500 Hz 帯に対する dB): 125 Hz −10.5、250 −4.9、500 0、1 k −10.1、2 k −16.1、4 k −27.2、8 k −39.5。
+  # 値の決め方: analysis/piano_pa4.py --fit(C4・400 gf の物理のイベントで、弦 + 機構音 + 雑音 → 響板 の残りを PA0 と同じ方法で測り、
+  #   帯の高さと level を、形と比が目標になるまでくり返し直す)。
+  enabled: true
+  bands:
+    centers_hz:
+      value: [125, 250, 500, 1000, 2000, 4000, 8000]
+      assumed: false  # PA0 で雑音を測ったオクターブ帯(1 オクターブ幅の 2 次 Butterworth)
+    gains_db:
+      value: [-5.52, -0.73, 0.0, -39.24, -9.61, -27.17, -39.51]
+      assumed: true   # 帯ごとの高さ(形だけ。500 Hz 帯 = 0)。合わせ込んだ値。4 k・8 k は合わせ込みから外し、目標の形の値のまま:
+                      # この 2 つの帯の残りは、弦の音そのものの打弦直後の成分で決まっていて(弦だけで 4 k 帯 約 −31 dB、
+                      # 目標より 6 dB 高い)、雑音を小さくしても下がらない(backlog)。1 k 帯は 500 Hz 帯の裾(2 次のフィルタ)で足りるので、
+                      # ほぼ下限(−40)まで下がった
+    T60_s:
+      value: [0.10, 0.08, 0.06, 0.04, 0.03, 0.02, 0.015]
+      assumed: true   # 帯ごとの減衰(短い「コツッ」。高い帯ほど短い)。測っていない仮置き(はじめの 20 ms の大きさには、
+                      # 高さと一緒に合わせ込むので効きにくい。聞こえ方 = 音の長さに効く)
+  attack_s:
+    value: 0.0003
+    assumed: true     # 立ち上がり(直線)。ハンマーが当たってから力が立ち上がるまで(接触は 約 2 ms、PA1 の力の波形)より短く
+  hf_split_hz:
+    value: 1414
+    assumed: true     # これ以上の帯(2 k・4 k・8 k)を「高い組」として、強さで別に増やす
+  level_db:
+    value: -7.08
+    assumed: true     # voice.ref_velocity(2 m/s)での、雑音のはじめの 20 ms の RMS(弦の rms に対する dB)。合わせ込んだ値
+  speed_exponent_coef:
+    value: 1.1
+    assumed: true     # 打弦の速さの何乗で大きくするか。弦の音のはじめの 20 ms の大きさが速さの 1.07(C4)〜1.15(C5)乗で増える
+                      # (PA4 で測った)→ 同じにすると、全体に対する比が強さによらずほぼ一定(録音の性質)
+  hf_extra_exponent_coef:
+    value: 1.0
+    assumed: true     # 高い組だけ、さらに速さの何乗で大きくするか。録音は強いほど 2 kHz 以上が増える(C4 v8 → v16 で 2 k 帯 +3 dB、
+                      # 4 k 帯 +12 dB)。1.5 では 1000 gf で 2 k 帯が録音より 4 dB 強くなった
+  max_gain_coef:
+    value: 4.0
+    assumed: true     # 倍率の上限(速さ 2 m/s の 4 倍。1000 gf は 3.5 m/s で 1.85 倍なので効かない。物理が暴れたときの安全網)
+  seed: 11
+  shape_length_s:
+    value: 0.25
+    assumed: false    # 形の長さ(いちばん長い 125 Hz 帯の T60 0.1 s より長く。末尾の −80 dB 以下は切る)
+
 mechanism:
-  from_spec: piano_temp
+  # PA4: 鍵の底(key_bottom、「トン」)と鍵の戻り(key_rest)の音。P6 の仮の音(spec/audio/piano_temp.yaml、ハプシコードの A4 の
+  # 仕組み src/audio/mechanism.py)の形をそのまま写し、大きさだけ決め直して、響板に通す(through_board)。
+  # 大きさの決め方: 打弦直後 20 ms の雑音(上の strike_noise)は、鍵の底の音と合わせて目標になるようにした。P6 の −10 dB のままでは、
+  #   C4・400 gf で 125〜250 Hz 帯が目標の形より 10 dB 強かった(鍵の底は打弦の 約 5 ms 後で、20 ms の窓に入る)。
+  #   −12 dB で、C4・400 gf の 20 ms の残りのうち鍵の底の音は 約 1/8(弦 + 鍵の底だけで比 −20.4 dB、打弦の雑音を足して −11.6 dB)。
+  enabled: true
+  through_board: true
+  ref_speed_mm_per_s:
+    value: 300
+    assumed: true   # P6 と同じ。この速さで level_db。key_bottom は 200 gf で 約 190 mm/s、400 gf で 380 mm/s、1000 gf で 650 mm/s
+                    # (80 gf では key_bottom が出ない)
+  speed_exponent_coef:
+    value: 1.0
+    assumed: true   # P6 と同じ(線形のフェルトなら当たる力のピークが速さに比例する、という仮定)
+  max_gain_coef:
+    value: 3.0
+    assumed: true
+  key_spread_coef:
+    value: 0.04
+    assumed: true
+  seed: 6
+  shape_length_s:
+    value: 0.6
+    assumed: false
+  sounds:
+    key_bottom:
+      speed_dependent: true
+      level_db: {value: -12.0, assumed: true}   # P6 の −10 dB から下げた(上の説明)。弦の rms に対する形の最大値(ref_speed で)
+      contact_s: {value: 0.002, assumed: true}
+      modes_hz: {value: [120, 200, 330, 560, 900], assumed: true}
+      T60_s: {value: [0.45, 0.35, 0.25, 0.15, 0.08], assumed: true}
+      amps_db: {value: [-4, 0, -1, -3, -5], assumed: true}
+      noise_db: {value: -14, assumed: true}
+      noise_low_hz: {value: 300, assumed: true}
+      noise_high_hz: {value: 2500, assumed: true}
+      noise_decay_s: {value: 0.006, assumed: true}
+    key_rest:
+      speed_dependent: true
+      level_db: {value: -8.0, assumed: true}    # 鍵の底と同じだけ(2 dB)下げた。戻る速さは 80〜100 mm/s → 実際は 約 −18 dB
+                                                # (400 gf の鍵の底より 約 8 dB 小さい)
+      contact_s: {value: 0.003, assumed: true}
+      modes_hz: {value: [110, 190, 340], assumed: true}
+      T60_s: {value: [0.30, 0.20, 0.12], assumed: true}
+      amps_db: {value: [0, -3, -6], assumed: true}
+      noise_db: {value: -14, assumed: true}
+      noise_low_hz: {value: 300, assumed: true}
+      noise_high_hz: {value: 2000, assumed: true}
+      noise_decay_s: {value: 0.006, assumed: true}
 
 soundboard:
   # PA3: 響板と胴(と録音の部屋・マイク)の色を、ピーキング形の 2 次 IIR の縦続で表す(ハプシコード A5 と同じ

@@ -11,8 +11,9 @@
   --mute            音を出さない(音声のプロセスを起動しない。イベントは作って数える)
   --audio thread    比較用: 音声を物理のプロセスのスレッドで鳴らす(ハプシコードと同じ選択肢。既定は別のプロセス)
   --blocksize / --latency   音声の設定(ハプシコードと同じ。既定 128 フレーム・"low")
-  --synth pa2 / pa1 / piano_temp  比較用: PA2 の音(響板なし)/ PA1 の音(1 音 1 弦、spec/audio/piano_pa1.yaml)/
-                      P6・P7 の仮の音。指定しなければ PA3 の音(1 音 3 本の弦 + 駒 + 響板、spec/audio/piano.yaml)
+  --synth pa3 / pa2 / pa1 / piano_temp  比較用: PA3 の音(打弦の雑音なし)/ PA2 の音(響板なし)/
+                      PA1 の音(1 音 1 弦、spec/audio/piano_pa1.yaml)/ P6・P7 の仮の音。
+                      指定しなければ PA4 の音(1 音 3 本の弦 + 駒 + 響板 + 打弦の雑音 + 機構音、spec/audio/piano.yaml)
 操作: A = 押す(押している間だけ)、スペース = サステインペダル(押している間だけ踏む。P5)、
   ↑↓ = 押す力を 1 段ずつ(60〜1000 gf、既定 200 gf。P0 で人間が P6 の試聴から決めた)、R = 休止位置へ(ペダルの状態はそのまま。
   音は damper_touch で止まる)。
@@ -414,16 +415,16 @@ def physics_main(cfg: dict, pose_shared, in_conn, st_conn) -> None:
 
 
 def audio_cfg(args) -> dict:
-    # ピアノの音の選択。--synth pa2 で PA2 の音(響板なし)、pa1 で PA1 の音、piano_temp で P6/P7 の仮の音(比較用)、
-    #   それ以外(既定)は PA3 の音(src/audio/piano_unison.py + 響板)。--synth の既定値 "waveguide" はハプシコード用の名前なので、
-    #   ピアノでは「既定 = PA3」として扱う
+    # ピアノの音の選択。--synth pa3 で PA3 の音(打弦の雑音なし)、pa2 で PA2 の音(響板なし)、pa1 で PA1 の音、
+    #   piano_temp で P6/P7 の仮の音(比較用)、それ以外(既定)は PA4 の音(src/audio/piano_unison.py + 響板 + 打弦の雑音)。
+    #   --synth の既定値 "waveguide" はハプシコード用の名前なので、ピアノでは「既定 = PA4」として扱う
     return dict(mute=args.mute, blocksize=args.blocksize, latency=args.latency, audio=args.audio,
                 synth=getattr(args, "synth", "") or "")
 
 
 def start_audio(cfg: dict):
     """ピアノの音声(既定は別のプロセス。ハプシコードの keyboard_split と同じ作り方)。--mute なら None。
-    PA3: 既定は PA3 の音(spec/audio/piano.yaml、響板あり)。--synth pa2 で PA2 の音(響板なし)、
+    PA4: 既定は PA4 の音(spec/audio/piano.yaml、響板 + 打弦の雑音)。--synth pa3 で PA3 の音、--synth pa2 で PA2 の音(響板なし)、
     --synth pa1 で PA1 の音(spec/audio/piano_pa1.yaml)、--synth piano_temp で P6/P7 の仮の音(spec/audio/piano_temp.yaml)。"""
     if cfg["mute"]:
         return None
@@ -442,8 +443,10 @@ def start_audio(cfg: dict):
         params, label = load_piano_params()[0], "pa1 (PA1 のハンマー、1 音 1 弦)"
     elif name == "pa2":
         params, label = load_unison_params(pa2=True)[0], "pa2 (1 音 3 本の弦 + 駒、響板なし)"
+    elif name == "pa3":
+        params, label = load_unison_params(pa3=True)[0], "pa3 (1 音 3 本の弦 + 駒 + 響板)"
     else:
-        params, label = load_unison_params()[0], "pa3 (1 音 3 本の弦 + 駒 + 響板)"
+        params, label = load_unison_params()[0], "pa4 (1 音 3 本の弦 + 駒 + 響板 + 打弦の雑音 + 機構音)"
     audio = cls(params, blocksize=cfg["blocksize"] or DEFAULT_BLOCKSIZE, latency=lat)
     print(audio.describe() + "  synth: " + label, flush=True)
     return audio

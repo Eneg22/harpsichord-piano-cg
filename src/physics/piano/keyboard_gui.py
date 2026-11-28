@@ -1,5 +1,5 @@
-"""P7 GUI: ピアノ 13 鍵(C4〜C5)を PC キーボードで弾く。音は PA2 の 1 音 3 本の弦(spec/audio/piano.yaml)。
---synth pa2 で PA2 の音(響板なし)、--synth pa1 で PA1 の音(1 音 1 弦)、--synth piano_temp で P7 の仮の音。
+"""P7 GUI: ピアノ 13 鍵(C4〜C5)を PC キーボードで弾く。音は PA4(1 音 3 本の弦 + 響板 + 打弦の雑音、spec/audio/piano.yaml)。
+--synth pa3 で PA3 の音(打弦の雑音なし)、--synth pa2 で PA2 の音(響板なし)、--synth pa1 で PA1 の音(1 音 1 弦)、--synth piano_temp で P7 の仮の音。
 
 実行:  .venv/bin/python -m src.physics.keyboard_gui --instrument piano [--single-process] [--seconds N] [--speed 1.0]
                                                    [--view front|side] [--auto scale|chord|gliss] [--mute] [--log-keys]
