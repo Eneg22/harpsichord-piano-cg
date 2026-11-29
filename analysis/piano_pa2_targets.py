@@ -110,9 +110,14 @@ def write_targets(S: dict) -> None:
             "# PA0 の two_stage(折れ線)はうなりの谷を「はじめの速い減衰」と見ることがある → 成分の和で当てはめ直した値\n")
     body = yaml.safe_dump({"pa2_two_stage_beating": T}, allow_unicode=True, sort_keys=False, width=200, default_flow_style=None)
     txt = P.TARGETS.read_text()
+    # E2a(analysis/piano_e2a.py)が後ろに書き足した項目は残す
+    e2a_mark = "# ---- E2a:"
+    tail = ("\n" + txt[txt.index(e2a_mark):]) if e2a_mark in txt else ""
+    if e2a_mark in txt:
+        txt = txt[:txt.index(e2a_mark)].rstrip("\n") + "\n"
     if MARK in txt:
         txt = txt[:txt.index(MARK)].rstrip("\n") + "\n"
-    P.TARGETS.write_text(txt + head + body)
+    P.TARGETS.write_text(txt + head + body + tail)
 
 
 def plot_c4(R: list[dict]) -> None:

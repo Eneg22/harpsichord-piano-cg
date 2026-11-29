@@ -3388,3 +3388,1454 @@ pa2_two_stage_beating:
         drop_db: [23.6, 24.8, 26.0, 23.3, 25.8, 23.1, 23.9, 28.3, 33.9, 28.1, 26.8, 38.2, 34.2]
         beat_period_s: [2.23, 0.895, 2.22, 2.21, 2.21, 1.54, 1.54, 2.17, 2.17, 2.19, 2.18, 2.19, 2.19]
       velocity_layers: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+
+# ---- E2a: 全音域(analysis/piano_e2a.py が書き足す。PA0・PA2 の値はそのまま。手で直さない)
+# 30 音(A0〜C8)× v4・v8・v12・v16 の音高ごとの表。C4〜C5 の目標は上の PA0・PA2 の値が正
+e2a_full_range:
+  method: PA0(analysis/piano_pa0.py の analyze)と PA2(analysis/piano_decay_fit.py)と同じ測り方。全音域で破綻するところ(高音の倍音の探索の上限、2 kHz おきの一定の線、低音の打弦の雑音の列の数、低音の弱い基本周波数)だけを、条件が当てはまる音でだけ広げた(analysis/piano_e2a.py の冒頭)。C4〜C5
+    は PA0・PA2 と一致することを確かめた
+  script: analysis/piano_e2a.py
+  layers: [4, 8, 12, 16]
+  note: 30 音 × 4 段階(v4・v8・v12・v16)。T60 は v8〜v16。C4・D#4・F#4・A4・C5 の目標は PA0(notes:)・PA2 の 16 / 13 段階の値が正で、ここはほかの 25 音と同じ 4 段階で作り直した「音高の表のための値」
+  pitch_rule: f1 = 第 1 倍音の山(長い FFT)。山の SNR が 15 dB 未満の段階は、第 2〜12 倍音に f_n = n·f0·√(1+B n²) を当てはめて f0·√(1+B) に延ばす(series_n2_12)。4 段階の中央値
+  stretch:
+    cents_rel_A4: {A0: -27.0, C1: -25.5, D#1: -16.8, F#1: -11.4, A1: -8.87, C2: -12.1, D#2: -11.8, F#2: -5.72, A2: -7.0, C3: -2.88, D#3: -2.13, F#3: -6.05, A3: 0.473, C4: 0.0863, D#4: 0.765, F#4: -3.92,
+      A4: 0.0, C5: 3.78, D#5: 1.86, F#5: 4.37, A5: 7.31, C6: 5.62, D#6: 9.32, F#6: 13.3, A6: 15.1, C7: 23.2, D#7: 19.0, F#7: 23.4, A7: 40.4, C8: 99.1}
+    poly3_rel_A4_coef: [0.0003111, 0.008265, 0.2503, 0.5208]
+    poly3_variable: MIDI 番号 − 69
+    excluded: [C8]
+  outliers:
+    B: []
+    B_low: []
+    T60_first30_s: [A0, A4, C5, F#7]
+    t30_sum_s: [C2, D#2, A2, C4, D#5]
+    T60_late: [F#5, A5, C6]
+  outlier_kinds:
+    T60_first30_s:
+    - note: A0
+      kind: 録音の性質(4 段階でそろう。その音の弦・調律による)
+      layers_v4_8_12_16: [22.4, 21.0, 20.2, 19.2]
+    - note: A4
+      kind: 隣の影響(C5 が外れ / 測れない)。この音は 4 段階でそろう
+      layers_v4_8_12_16: [5.15, 3.97, 3.56, 2.79]
+    - note: C5
+      kind: 録音の性質(強さで単調に変わる。隣の段階との比は 2 倍以内)
+      layers_v4_8_12_16: [1.86, 1.8, 1.32, 0.901]
+    - note: F#7
+      kind: 録音の性質(4 段階でそろう。その音の弦・調律による)
+      layers_v4_8_12_16: [1.67, 1.36, 1.33, 1.17]
+    t30_sum_s:
+    - note: C2
+      kind: 隣の影響(D#2 が外れ / 測れない)。この音は 4 段階でそろう
+      layers_v4_8_12_16: [1.56, 1.68, 1.82, 1.97]
+    - note: D#2
+      kind: 隣の影響(C2 が外れ / 測れない)。この音は 4 段階でそろう
+      layers_v4_8_12_16: [4.06, 4.32, 4.53, 6.37]
+    - note: A2
+      kind: 録音の性質(4 段階でそろう。その音の弦・調律による)
+      layers_v4_8_12_16: [4.42, 4.51, 4.66, 4.88]
+    - note: C4
+      kind: 録音の性質(4 段階でそろう。その音の弦・調律による)
+      layers_v4_8_12_16: [0.96, 1.0, 1.07, 1.08]
+    - note: D#5
+      kind: 録音の性質(4 段階でそろう。その音の弦・調律による)
+      layers_v4_8_12_16: [1.14, 1.18, 1.21, 1.34]
+    T60_late:
+    - note: F#5
+      kind: 録音の性質(強さで単調に変わる。隣の段階との比は 2 倍以内)
+      layers_v4_8_12_16: [27.9, 18.2, 13.9, 13.5]
+    - note: A5
+      kind: 測り方(段階で値が定まらない。弱い段階だけが外れるなど)
+      layers_v4_8_12_16: [31.7, 7.95, 6.13, 6.13]
+    - note: C6
+      kind: 測り方(段階で値が定まらない。弱い段階だけが外れるなど)
+      layers_v4_8_12_16: [42.7, 17.5, 7.09, 7.1]
+  unmeasured:
+    B: [A6, C7, D#7, F#7, A7, C8]
+    B_low: [A6, C7, D#7, F#7, A7, C8]
+    T60_first30_s: [C8]
+    t30_sum_s: []
+    T60_late: [A0, C1, A1, C7, C8]
+  validity: {B: 倍音 4 本以上・式からのずれの RMS 3 セント未満・B > 0 の段階だけの中央値。決まらない音は null(B_raw_median は参考), T60_late: あとの段が録音の中で 10 dB 以上見えている音だけ(late_observed_db)。それ以外は null(T60_late_raw_s は参考), attack_noise: 0.3 s 後の同じ測り方(方法の床)より
+      6 dB 以上大きい段階だけ有効。f1 < 120 Hz は 20 ms で倍音を分けられず測れない}
+  notes:
+    A0:
+      midi: 21
+      f1_hz: 27.0806
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: -26.6
+      f0_fit_hz: 27.27189
+      B: 0.000221
+      B_determined_layers: 4
+      B_raw_median: 0.000221
+      B_low_n2_12: 0.00031
+      B_fit_rms_cents: 2.63
+      T60_single_p1_6_s: 27.2
+      T60_first30dB_p1_6_s: 20.2
+      time_to_minus30dB_s: 7.75
+      T60_first30dB_per_partial_s: [null, 64.5, 20.2, 17.1, 5.92, 27.9, 4.95, 18.5, 9.92, 5.05, 4.36, 15.9]
+      T60_single_per_partial_s: [null, 69.7, 24.2, 18.9, 31.9, 27.2, 26.4, 23.5, 30.9, 41.6, 62.2, 37.7]
+      two_stage:
+        T60_early_s: 18.5
+        T60_late_s: null
+        early_late_ratio: 0.212
+        drop_db: 13.4
+        beat_period_s: 6.63
+        beat_depth_db: 5.32
+        two_stage_frac: 0.5
+        beat_frac: 0.0
+        three_mode_frac: 0.0
+        rms_db: 0.96
+        rms_line_db: 2.15
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 5.79
+        late_valid: 0.0
+        T60_late_raw_s: 107.0
+      velocity:
+        peak_dbfs_v4_8_12_16: [-14.67, -10.45, -7.85, -3.85]
+        peak_range_v4_v16_db: 10.8
+        centroid_hz_v4_8_12_16: [349, 450, 546, 715]
+        centroid_ratio_v16_v4: 2.05
+        harm_centroid_ratio_v16_v4: 1.2
+        slope_all_db_oct_v4_8_12_16: [-4.72, -5.05, -4.71, -6.65]
+      attack_noise:
+        valid_v4_8_12_16: [false, false, false, false]
+        unmeasurable_reason_v8: '低音: 20 ms の窓で倍音を分けられない'
+        rel_db_v4_8_12_16: [null, null, null, null]
+        centroid_hz_v4_8_12_16: [null, null, null, null]
+        method_floor_300ms_rel_db: [null, null, null, null]
+        band_limited_hz: null
+    C1:
+      midi: 24
+      f1_hz: 32.23277
+      f1_source: [f1_peak, series_n2_12]
+      f1_cents_vs_et440: -25.1
+      f0_fit_hz: 32.4371
+      B: 0.000161
+      B_determined_layers: 4
+      B_raw_median: 0.000161
+      B_low_n2_12: 0.000245
+      B_fit_rms_cents: 2.54
+      T60_single_p1_6_s: 25.0
+      T60_first30dB_p1_6_s: 26.8
+      time_to_minus30dB_s: 7.87
+      T60_first30dB_per_partial_s: [null, 84.7, 27.8, 4.01, 26.8, 3.66, 23.5, 3.94, 2.88, 14.7, 10.1, 20.3]
+      T60_single_per_partial_s: [null, 64.2, 25.0, 30.7, 24.2, 21.2, 25.5, 46.7, 62.5, 15.9, 8.91, 20.4]
+      two_stage:
+        T60_early_s: 4.27
+        T60_late_s: null
+        early_late_ratio: 0.321
+        drop_db: 0.0
+        beat_period_s: 4.73
+        beat_depth_db: 18.1
+        two_stage_frac: 0.125
+        beat_frac: 0.0
+        three_mode_frac: 0.125
+        rms_db: 1.62
+        rms_line_db: 2.54
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 7.52
+        late_valid: 0.0
+        T60_late_raw_s: 111.0
+      velocity:
+        peak_dbfs_v4_8_12_16: [-13.44, -11.26, -8.87, -5.53]
+        peak_range_v4_v16_db: 7.91
+        centroid_hz_v4_8_12_16: [358, 408, 497, 650]
+        centroid_ratio_v16_v4: 1.82
+        harm_centroid_ratio_v16_v4: 1.17
+        slope_all_db_oct_v4_8_12_16: [-9.15, -8.37, -7.63, -6.93]
+      attack_noise:
+        valid_v4_8_12_16: [false, false, false, false]
+        unmeasurable_reason_v8: '低音: 20 ms の窓で倍音を分けられない'
+        rel_db_v4_8_12_16: [null, null, null, null]
+        centroid_hz_v4_8_12_16: [null, null, null, null]
+        method_floor_300ms_rel_db: [null, null, null, null]
+        band_limited_hz: null
+    D#1:
+      midi: 27
+      f1_hz: 38.52606
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: -16.3
+      f0_fit_hz: 38.75991
+      B: 0.000129
+      B_determined_layers: 4
+      B_raw_median: 0.000129
+      B_low_n2_12: 0.000211
+      B_fit_rms_cents: 2.75
+      T60_single_p1_6_s: 33.4
+      T60_first30dB_p1_6_s: 14.3
+      time_to_minus30dB_s: 10.3
+      T60_first30dB_per_partial_s: [0.886, 34.5, 14.9, 30.2, 4.89, 13.7, 7.03, 15.3, 12.4, 24.2, 31.1, 28.8]
+      T60_single_per_partial_s: [122.0, 35.7, 15.9, 32.2, 30.8, 34.7, 39.0, 31.1, 37.7, 24.5, 29.4, 33.9]
+      two_stage:
+        T60_early_s: 14.2
+        T60_late_s: 52.2
+        early_late_ratio: 0.31
+        drop_db: 21.4
+        beat_period_s: null
+        beat_depth_db: null
+        two_stage_frac: 0.875
+        beat_frac: 0.0
+        three_mode_frac: 0.0
+        rms_db: 0.825
+        rms_line_db: 2.36
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 13.4
+        late_valid: 1.0
+        T60_late_raw_s: 52.2
+      velocity:
+        peak_dbfs_v4_8_12_16: [-14.21, -10.46, -8.5, -4.41]
+        peak_range_v4_v16_db: 9.81
+        centroid_hz_v4_8_12_16: [334, 432, 529, 695]
+        centroid_ratio_v16_v4: 2.08
+        harm_centroid_ratio_v16_v4: 1.38
+        slope_all_db_oct_v4_8_12_16: [-6.31, -7.47, -4.36, -3.73]
+      attack_noise:
+        valid_v4_8_12_16: [false, false, false, false]
+        unmeasurable_reason_v8: '低音: 20 ms の窓で倍音を分けられない'
+        rel_db_v4_8_12_16: [null, null, null, null]
+        centroid_hz_v4_8_12_16: [null, null, null, null]
+        method_floor_300ms_rel_db: [null, null, null, null]
+        band_limited_hz: null
+    F#1:
+      midi: 30
+      f1_hz: 45.95762
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: -11.0
+      f0_fit_hz: 45.9851
+      B: 9.16e-05
+      B_determined_layers: 4
+      B_raw_median: 9.16e-05
+      B_low_n2_12: 8.61e-05
+      B_fit_rms_cents: 1.82
+      T60_single_p1_6_s: 34.5
+      T60_first30dB_p1_6_s: 9.5
+      time_to_minus30dB_s: 7.96
+      T60_first30dB_per_partial_s: [45.6, 22.4, 8.05, 9.88, 9.11, 7.79, 18.5, 13.6, 13.1, 9.17, null, 30.7]
+      T60_single_per_partial_s: [39.1, 35.3, 25.2, 25.9, 49.7, 33.7, 41.5, 34.0, 29.6, 43.7, null, 30.4]
+      two_stage:
+        T60_early_s: 13.0
+        T60_late_s: 38.7
+        early_late_ratio: 0.38
+        drop_db: 8.64
+        beat_period_s: 8.8
+        beat_depth_db: 6.03
+        two_stage_frac: 1.0
+        beat_frac: 0.0
+        three_mode_frac: 0.0
+        rms_db: 0.592
+        rms_line_db: 3.44
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 26.2
+        late_valid: 1.0
+        T60_late_raw_s: 38.7
+      velocity:
+        peak_dbfs_v4_8_12_16: [-15.09, -11.31, -9.32, -5.7]
+        peak_range_v4_v16_db: 9.39
+        centroid_hz_v4_8_12_16: [366, 461, 522, 688]
+        centroid_ratio_v16_v4: 1.88
+        harm_centroid_ratio_v16_v4: 1.27
+        slope_all_db_oct_v4_8_12_16: [-6.19, -4.91, -5.01, -4.11]
+      attack_noise:
+        valid_v4_8_12_16: [false, false, false, false]
+        unmeasurable_reason_v8: '低音: 20 ms の窓で倍音を分けられない'
+        rel_db_v4_8_12_16: [null, null, null, null]
+        centroid_hz_v4_8_12_16: [null, null, null, null]
+        method_floor_300ms_rel_db: [null, null, null, null]
+        band_limited_hz: null
+    A1:
+      midi: 33
+      f1_hz: 54.73304
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: -8.42
+      f0_fit_hz: 54.79509
+      B: 9.01e-05
+      B_determined_layers: 4
+      B_raw_median: 9.01e-05
+      B_low_n2_12: 7.36e-05
+      B_fit_rms_cents: 1.2
+      T60_single_p1_6_s: 24.2
+      T60_first30dB_p1_6_s: 8.62
+      time_to_minus30dB_s: 4.84
+      T60_first30dB_per_partial_s: [1.0, 10.8, 5.99, 22.4, 20.4, 6.48, 4.98, 7.51, 6.6, 3.67, 4.29, 10.3]
+      T60_single_per_partial_s: [122.0, 38.7, 4.77, 15.3, 25.5, 22.9, 33.0, 43.0, 37.7, 47.4, 38.1, 28.6]
+      two_stage:
+        T60_early_s: 13.0
+        T60_late_s: null
+        early_late_ratio: 0.462
+        drop_db: 12.4
+        beat_period_s: 14.5
+        beat_depth_db: 16.5
+        two_stage_frac: 0.875
+        beat_frac: 0.25
+        three_mode_frac: 0.375
+        rms_db: 0.788
+        rms_line_db: 3.94
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 7.75
+        late_valid: 0.0
+        T60_late_raw_s: 78.8
+      velocity:
+        peak_dbfs_v4_8_12_16: [-14.94, -11.74, -8.56, -4.91]
+        peak_range_v4_v16_db: 10.0
+        centroid_hz_v4_8_12_16: [426, 539, 670, 980]
+        centroid_ratio_v16_v4: 2.3
+        harm_centroid_ratio_v16_v4: 1.41
+        slope_all_db_oct_v4_8_12_16: [-9.3, -7.72, -6.68, -5.35]
+      attack_noise:
+        valid_v4_8_12_16: [false, false, false, false]
+        unmeasurable_reason_v8: '低音: 20 ms の窓で倍音を分けられない'
+        rel_db_v4_8_12_16: [null, null, null, null]
+        centroid_hz_v4_8_12_16: [null, null, null, null]
+        method_floor_300ms_rel_db: [null, null, null, null]
+        band_limited_hz: null
+    C2:
+      midi: 36
+      f1_hz: 64.96933
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: -11.6
+      f0_fit_hz: 65.0991
+      B: 9.12e-05
+      B_determined_layers: 4
+      B_raw_median: 9.12e-05
+      B_low_n2_12: 7.94e-05
+      B_fit_rms_cents: 1.52
+      T60_single_p1_6_s: 36.2
+      T60_first30dB_p1_6_s: 5.57
+      time_to_minus30dB_s: 1.82
+      T60_first30dB_per_partial_s: [45.9, 2.56, null, 3.77, 10.6, 5.57, 4.97, 12.5, 5.14, 4.31, 7.67, 3.39]
+      T60_single_per_partial_s: [48.6, 46.7, null, 21.3, 35.5, 36.2, 28.4, 35.9, 32.8, 41.5, 30.5, 24.7]
+      two_stage:
+        T60_early_s: 6.38
+        T60_late_s: 51.6
+        early_late_ratio: 0.0859
+        drop_db: 10.6
+        beat_period_s: 6.15
+        beat_depth_db: 13.2
+        two_stage_frac: 1.0
+        beat_frac: 0.875
+        three_mode_frac: 0.875
+        rms_db: 0.685
+        rms_line_db: 5.07
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 13.1
+        late_valid: 1.0
+        T60_late_raw_s: 51.6
+      velocity:
+        peak_dbfs_v4_8_12_16: [-17.43, -14.39, -11.25, -6.55]
+        peak_range_v4_v16_db: 10.9
+        centroid_hz_v4_8_12_16: [420, 515, 614, 800]
+        centroid_ratio_v16_v4: 1.9
+        harm_centroid_ratio_v16_v4: 1.47
+        slope_all_db_oct_v4_8_12_16: [-7.47, -8.48, -4.62, -3.64]
+      attack_noise:
+        valid_v4_8_12_16: [false, false, false, false]
+        unmeasurable_reason_v8: '低音: 20 ms の窓で倍音を分けられない'
+        rel_db_v4_8_12_16: [null, null, null, null]
+        centroid_hz_v4_8_12_16: [null, null, null, null]
+        method_floor_300ms_rel_db: [null, null, null, null]
+        band_limited_hz: null
+    D#2:
+      midi: 39
+      f1_hz: 77.2738
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: -11.3
+      f0_fit_hz: 77.64123
+      B: 7.71e-05
+      B_determined_layers: 4
+      B_raw_median: 7.71e-05
+      B_low_n2_12: 8.76e-05
+      B_fit_rms_cents: 1.17
+      T60_single_p1_6_s: 28.4
+      T60_first30dB_p1_6_s: 7.96
+      time_to_minus30dB_s: 4.53
+      T60_first30dB_per_partial_s: [13.5, 3.35, 7.96, 16.2, null, 5.72, 6.72, 8.98, 3.02, 17.2, 9.54, 4.56]
+      T60_single_per_partial_s: [15.6, 43.8, 8.27, 38.5, null, 28.4, 35.4, 29.4, 30.9, 20.9, 31.6, 19.1]
+      two_stage:
+        T60_early_s: 6.78
+        T60_late_s: 33.3
+        early_late_ratio: 0.405
+        drop_db: 16.1
+        beat_period_s: 4.55
+        beat_depth_db: 8.86
+        two_stage_frac: 1.0
+        beat_frac: 1.0
+        three_mode_frac: 1.0
+        rms_db: 0.45
+        rms_line_db: 3.89
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 14.6
+        late_valid: 1.0
+        T60_late_raw_s: 33.3
+      velocity:
+        peak_dbfs_v4_8_12_16: [-13.97, -11.67, -9.68, -5.12]
+        peak_range_v4_v16_db: 8.85
+        centroid_hz_v4_8_12_16: [435, 520, 592, 783]
+        centroid_ratio_v16_v4: 1.8
+        harm_centroid_ratio_v16_v4: 1.43
+        slope_all_db_oct_v4_8_12_16: [-9.89, -8.16, -7.17, -5.95]
+      attack_noise:
+        valid_v4_8_12_16: [false, false, false, false]
+        unmeasurable_reason_v8: '低音: 20 ms の窓で倍音を分けられない'
+        rel_db_v4_8_12_16: [null, null, null, null]
+        centroid_hz_v4_8_12_16: [null, null, null, null]
+        method_floor_300ms_rel_db: [null, null, null, null]
+        band_limited_hz: null
+    F#2:
+      midi: 42
+      f1_hz: 92.21701
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: -5.28
+      f0_fit_hz: 92.32226
+      B: 7.16e-05
+      B_determined_layers: 4
+      B_raw_median: 7.16e-05
+      B_low_n2_12: 7.21e-05
+      B_fit_rms_cents: 0.849
+      T60_single_p1_6_s: 32.6
+      T60_first30dB_p1_6_s: 7.44
+      time_to_minus30dB_s: 3.19
+      T60_first30dB_per_partial_s: [7.99, 3.28, 3.01, 6.88, 13.0, 11.5, 9.1, 5.69, 8.42, 6.68, 4.98, 10.1]
+      T60_single_per_partial_s: [24.9, 49.0, 45.9, 40.4, 16.6, 19.0, 24.6, 32.7, 8.08, 23.2, 24.0, 19.9]
+      two_stage:
+        T60_early_s: 8.82
+        T60_late_s: 55.0
+        early_late_ratio: 0.133
+        drop_db: 25.4
+        beat_period_s: 7.52
+        beat_depth_db: 12.5
+        two_stage_frac: 1.0
+        beat_frac: 0.625
+        three_mode_frac: 1.0
+        rms_db: 0.33
+        rms_line_db: 4.24
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 13.1
+        late_valid: 1.0
+        T60_late_raw_s: 55.0
+      velocity:
+        peak_dbfs_v4_8_12_16: [-16.17, -12.65, -10.68, -6.26]
+        peak_range_v4_v16_db: 9.91
+        centroid_hz_v4_8_12_16: [359, 427, 496, 649]
+        centroid_ratio_v16_v4: 1.81
+        harm_centroid_ratio_v16_v4: 1.59
+        slope_all_db_oct_v4_8_12_16: [-14.91, -12.22, -10.64, -8.53]
+      attack_noise:
+        valid_v4_8_12_16: [false, false, false, false]
+        unmeasurable_reason_v8: '低音: 20 ms の窓で倍音を分けられない'
+        rel_db_v4_8_12_16: [null, null, null, null]
+        centroid_hz_v4_8_12_16: [null, null, null, null]
+        method_floor_300ms_rel_db: [null, null, null, null]
+        band_limited_hz: null
+    A2:
+      midi: 45
+      f1_hz: 109.584
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: -6.56
+      f0_fit_hz: 109.9938
+      B: 7.52e-05
+      B_determined_layers: 4
+      B_raw_median: 7.52e-05
+      B_low_n2_12: 6.86e-05
+      B_fit_rms_cents: 1.41
+      T60_single_p1_6_s: 28.3
+      T60_first30dB_p1_6_s: 5.05
+      time_to_minus30dB_s: 4.66
+      T60_first30dB_per_partial_s: [17.0, 7.47, 3.95, 4.61, 4.59, 5.48, 5.94, 5.28, 7.85, 1.65, 4.92, 1.88]
+      T60_single_per_partial_s: [14.6, 30.0, 31.0, 36.8, 26.6, 24.5, 20.5, 18.2, 20.6, 19.9, 18.4, 13.6]
+      two_stage:
+        T60_early_s: 10.1
+        T60_late_s: 34.3
+        early_late_ratio: 0.297
+        drop_db: 3.94
+        beat_period_s: 3.3
+        beat_depth_db: 13.2
+        two_stage_frac: 1.0
+        beat_frac: 1.0
+        three_mode_frac: 1.0
+        rms_db: 1.06
+        rms_line_db: 4.79
+        n_fits_p1_6: [4, 4, 4, 4, 3, 4]
+        late_observed_db: 17.3
+        late_valid: 1.0
+        T60_late_raw_s: 34.3
+      velocity:
+        peak_dbfs_v4_8_12_16: [-15.11, -12.4, -9.56, -4.52]
+        peak_range_v4_v16_db: 10.6
+        centroid_hz_v4_8_12_16: [449, 536, 628, 857]
+        centroid_ratio_v16_v4: 1.91
+        harm_centroid_ratio_v16_v4: 1.74
+        slope_all_db_oct_v4_8_12_16: [-15.81, -13.5, -11.39, -8.28]
+      attack_noise:
+        valid_v4_8_12_16: [false, false, false, false]
+        unmeasurable_reason_v8: '低音: 20 ms の窓で倍音を分けられない'
+        rel_db_v4_8_12_16: [null, null, null, null]
+        centroid_hz_v4_8_12_16: [null, null, null, null]
+        method_floor_300ms_rel_db: [null, null, null, null]
+        band_limited_hz: null
+    C3:
+      midi: 48
+      f1_hz: 130.6288
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: -2.44
+      f0_fit_hz: 130.4333
+      B: 0.00011
+      B_determined_layers: 4
+      B_raw_median: 0.00011
+      B_low_n2_12: 0.000101
+      B_fit_rms_cents: 0.61
+      T60_single_p1_6_s: 20.4
+      T60_first30dB_p1_6_s: 5.5
+      time_to_minus30dB_s: 1.99
+      T60_first30dB_per_partial_s: [1.14, 7.85, 5.5, null, 6.52, 2.94, 5.48, 7.65, 3.88, 1.53, 2.31, 3.77]
+      T60_single_per_partial_s: [12.2, 20.9, 25.4, null, 20.4, 18.0, 16.9, 15.7, 16.4, 17.9, 12.4, 16.0]
+      two_stage:
+        T60_early_s: 7.52
+        T60_late_s: 27.7
+        early_late_ratio: 0.265
+        drop_db: 16.2
+        beat_period_s: 7.57
+        beat_depth_db: 9.85
+        two_stage_frac: 1.0
+        beat_frac: 1.0
+        three_mode_frac: 1.0
+        rms_db: 1.01
+        rms_line_db: 5.01
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 15.2
+        late_valid: 1.0
+        T60_late_raw_s: 27.7
+      velocity:
+        peak_dbfs_v4_8_12_16: [-15.59, -11.91, -10.19, -4.88]
+        peak_range_v4_v16_db: 10.7
+        centroid_hz_v4_8_12_16: [387, 476, 549, 739]
+        centroid_ratio_v16_v4: 1.91
+        harm_centroid_ratio_v16_v4: 1.83
+        slope_all_db_oct_v4_8_12_16: [-16.87, -14.07, -11.74, -8.89]
+      attack_noise:
+        valid_v4_8_12_16: [true, true, true, true]
+        unmeasurable_reason_v8: null
+        rel_db_v4_8_12_16: [-13.33, -12.32, -12.41, -10.34]
+        centroid_hz_v4_8_12_16: [246, 539, 667, 442]
+        method_floor_300ms_rel_db: [-25.04, -29.85, -30.33, -25.72]
+        band_limited_hz: null
+    D#3:
+      midi: 51
+      f1_hz: 155.4123
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: -1.68
+      f0_fit_hz: 155.3021
+      B: 0.000127
+      B_determined_layers: 4
+      B_raw_median: 0.000127
+      B_low_n2_12: 0.000126
+      B_fit_rms_cents: 0.459
+      T60_single_p1_6_s: 17.1
+      T60_first30dB_p1_6_s: 4.58
+      time_to_minus30dB_s: 2.26
+      T60_first30dB_per_partial_s: [4.89, 6.68, 1.76, 4.28, 5.14, 3.64, 2.94, 8.42, 3.32, 5.16, 3.22, 2.83]
+      T60_single_per_partial_s: [6.99, 16.8, 17.4, 18.2, 25.0, 16.0, 22.0, 12.5, 19.9, 14.3, 14.5, 12.4]
+      two_stage:
+        T60_early_s: 4.77
+        T60_late_s: 31.3
+        early_late_ratio: 0.138
+        drop_db: 27.3
+        beat_period_s: 6.87
+        beat_depth_db: 17.1
+        two_stage_frac: 1.0
+        beat_frac: 0.0
+        three_mode_frac: 0.875
+        rms_db: 0.795
+        rms_line_db: 5.32
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 13.1
+        late_valid: 1.0
+        T60_late_raw_s: 31.3
+      velocity:
+        peak_dbfs_v4_8_12_16: [-13.59, -11.41, -9.57, -4.98]
+        peak_range_v4_v16_db: 8.6
+        centroid_hz_v4_8_12_16: [549, 594, 672, 869]
+        centroid_ratio_v16_v4: 1.58
+        harm_centroid_ratio_v16_v4: 1.51
+        slope_all_db_oct_v4_8_12_16: [-17.18, -16.2, -13.97, -10.36]
+      attack_noise:
+        valid_v4_8_12_16: [true, true, true, true]
+        unmeasurable_reason_v8: null
+        rel_db_v4_8_12_16: [-12.54, -13.48, -13.2, -13.4]
+        centroid_hz_v4_8_12_16: [322, 355, 393, 708]
+        method_floor_300ms_rel_db: [-33.92, -30.95, -38.59, -29.18]
+        band_limited_hz: null
+    F#3:
+      midi: 54
+      f1_hz: 184.3995
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: -5.6
+      f0_fit_hz: 184.5024
+      B: 0.000171
+      B_determined_layers: 4
+      B_raw_median: 0.000171
+      B_low_n2_12: 0.000166
+      B_fit_rms_cents: 0.506
+      T60_single_p1_6_s: 18.6
+      T60_first30dB_p1_6_s: 4.4
+      time_to_minus30dB_s: 2.11
+      T60_first30dB_per_partial_s: [0.944, 5.29, 8.02, 2.32, 4.54, 4.26, 4.26, 2.86, 1.65, 7.58, 3.73, 3.43]
+      T60_single_per_partial_s: [24.7, 4.83, 21.3, 20.0, 12.7, 17.3, 9.11, 17.5, 13.4, 13.6, 9.8, 11.5]
+      two_stage:
+        T60_early_s: 4.4
+        T60_late_s: 23.0
+        early_late_ratio: 0.173
+        drop_db: 24.6
+        beat_period_s: 5.46
+        beat_depth_db: 12.1
+        two_stage_frac: 1.0
+        beat_frac: 0.375
+        three_mode_frac: 0.875
+        rms_db: 1.12
+        rms_line_db: 5.45
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 24.3
+        late_valid: 1.0
+        T60_late_raw_s: 23.0
+      velocity:
+        peak_dbfs_v4_8_12_16: [-19.08, -14.31, -11.56, -5.46]
+        peak_range_v4_v16_db: 13.6
+        centroid_hz_v4_8_12_16: [594, 729, 837, 1109]
+        centroid_ratio_v16_v4: 1.87
+        harm_centroid_ratio_v16_v4: 1.76
+        slope_all_db_oct_v4_8_12_16: [-20.05, -16.73, -14.23, -10.74]
+      attack_noise:
+        valid_v4_8_12_16: [true, true, true, true]
+        unmeasurable_reason_v8: null
+        rel_db_v4_8_12_16: [-9.35, -9.29, -7.97, -9.67]
+        centroid_hz_v4_8_12_16: [269, 366, 350, 488]
+        method_floor_300ms_rel_db: [-26.88, -29.38, -34.47, -34.57]
+        band_limited_hz: null
+    A3:
+      midi: 57
+      f1_hz: 220.1165
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: 0.916
+      f0_fit_hz: 219.9454
+      B: 0.000218
+      B_determined_layers: 4
+      B_raw_median: 0.000218
+      B_low_n2_12: 0.000222
+      B_fit_rms_cents: 0.594
+      T60_single_p1_6_s: 17.1
+      T60_first30dB_p1_6_s: 3.61
+      time_to_minus30dB_s: 2.61
+      T60_first30dB_per_partial_s: [10.8, 2.88, 15.1, 2.33, 1.43, 4.35, 5.93, 4.65, 3.15, 4.24, 5.62, 1.4]
+      T60_single_per_partial_s: [17.7, 17.9, 9.48, 19.6, 13.0, 16.6, 9.96, 16.0, 8.23, 10.9, 11.3, 9.98]
+      two_stage:
+        T60_early_s: 4.43
+        T60_late_s: 19.4
+        early_late_ratio: 0.235
+        drop_db: 16.3
+        beat_period_s: 4.6
+        beat_depth_db: 10.2
+        two_stage_frac: 0.875
+        beat_frac: 0.75
+        three_mode_frac: 1.0
+        rms_db: 1.24
+        rms_line_db: 4.45
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 29.9
+        late_valid: 1.0
+        T60_late_raw_s: 19.4
+      velocity:
+        peak_dbfs_v4_8_12_16: [-19.27, -15.35, -10.81, -5.47]
+        peak_range_v4_v16_db: 13.8
+        centroid_hz_v4_8_12_16: [532, 670, 851, 1141]
+        centroid_ratio_v16_v4: 2.14
+        harm_centroid_ratio_v16_v4: 2.08
+        slope_all_db_oct_v4_8_12_16: [-21.59, -20.47, -16.96, -12.45]
+      attack_noise:
+        valid_v4_8_12_16: [true, true, true, true]
+        unmeasurable_reason_v8: null
+        rel_db_v4_8_12_16: [-8.62, -8.48, -8.78, -8.9]
+        centroid_hz_v4_8_12_16: [278, 358, 437, 468]
+        method_floor_300ms_rel_db: [-25.39, -27.8, -32.63, -35.89]
+        band_limited_hz: null
+    C4:
+      midi: 60
+      f1_hz: 261.7055
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: 0.529
+      f0_fit_hz: 261.483
+      B: 0.000292
+      B_determined_layers: 4
+      B_raw_median: 0.000292
+      B_low_n2_12: 0.000293
+      B_fit_rms_cents: 0.592
+      T60_single_p1_6_s: 17.6
+      T60_first30dB_p1_6_s: 2.46
+      time_to_minus30dB_s: 1.07
+      T60_first30dB_per_partial_s: [2.25, 2.66, 1.63, 3.05, 1.71, 4.05, 3.12, 7.77, 2.23, 1.82, 3.13, 2.6]
+      T60_single_per_partial_s: [31.5, 14.0, 19.5, 14.1, 19.0, 16.2, 14.7, 13.0, 8.31, 9.3, 7.9, 7.65]
+      two_stage:
+        T60_early_s: 3.19
+        T60_late_s: 20.1
+        early_late_ratio: 0.167
+        drop_db: 20.9
+        beat_period_s: 3.19
+        beat_depth_db: 7.47
+        two_stage_frac: 1.0
+        beat_frac: 1.0
+        three_mode_frac: 1.0
+        rms_db: 1.17
+        rms_line_db: 5.84
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 28.2
+        late_valid: 1.0
+        T60_late_raw_s: 20.1
+      velocity:
+        peak_dbfs_v4_8_12_16: [-15.53, -11.8, -6.89, -4.59]
+        peak_range_v4_v16_db: 10.9
+        centroid_hz_v4_8_12_16: [589, 681, 889, 999]
+        centroid_ratio_v16_v4: 1.7
+        harm_centroid_ratio_v16_v4: 1.68
+        slope_all_db_oct_v4_8_12_16: [-22.97, -20.38, -16.7, -14.27]
+      attack_noise:
+        valid_v4_8_12_16: [true, true, true, true]
+        unmeasurable_reason_v8: null
+        rel_db_v4_8_12_16: [-11.14, -11.64, -10.29, -10.73]
+        centroid_hz_v4_8_12_16: [462, 480, 549, 539]
+        method_floor_300ms_rel_db: [-30.17, -34.13, -31.42, -37.17]
+        band_limited_hz: null
+    D#4:
+      midi: 63
+      f1_hz: 311.3442
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: 1.21
+      f0_fit_hz: 311.0916
+      B: 0.000368
+      B_determined_layers: 4
+      B_raw_median: 0.000368
+      B_low_n2_12: 0.000376
+      B_fit_rms_cents: 0.556
+      T60_single_p1_6_s: 12.0
+      T60_first30dB_p1_6_s: 2.15
+      time_to_minus30dB_s: 2.03
+      T60_first30dB_per_partial_s: [2.01, 1.63, 4.0, 2.29, 4.92, 1.81, 1.75, 2.64, 1.7, 2.0, null, null]
+      T60_single_per_partial_s: [24.2, 12.3, 8.56, 7.61, 14.3, 11.8, 12.3, 10.4, 6.35, 7.55, 6.91, 6.3]
+      two_stage:
+        T60_early_s: 3.36
+        T60_late_s: 19.2
+        early_late_ratio: 0.204
+        drop_db: 27.6
+        beat_period_s: 4.33
+        beat_depth_db: 8.76
+        two_stage_frac: 1.0
+        beat_frac: 0.5
+        three_mode_frac: 1.0
+        rms_db: 1.27
+        rms_line_db: 6.36
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 30.2
+        late_valid: 1.0
+        T60_late_raw_s: 19.2
+      velocity:
+        peak_dbfs_v4_8_12_16: [-14.92, -10.69, -8.17, -3.2]
+        peak_range_v4_v16_db: 11.7
+        centroid_hz_v4_8_12_16: [730, 862, 954, 1115]
+        centroid_ratio_v16_v4: 1.53
+        harm_centroid_ratio_v16_v4: 1.49
+        slope_all_db_oct_v4_8_12_16: [-23.76, -22.83, -21.25, -17.5]
+      attack_noise:
+        valid_v4_8_12_16: [true, true, true, true]
+        unmeasurable_reason_v8: null
+        rel_db_v4_8_12_16: [-9.46, -8.98, -8.51, -9.65]
+        centroid_hz_v4_8_12_16: [471, 475, 578, 596]
+        method_floor_300ms_rel_db: [-26.21, -32.64, -34.21, -27.87]
+        band_limited_hz: null
+    F#4:
+      midi: 66
+      f1_hz: 369.2525
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: -3.48
+      f0_fit_hz: 369.4714
+      B: 0.00051
+      B_determined_layers: 4
+      B_raw_median: 0.00051
+      B_low_n2_12: 0.000503
+      B_fit_rms_cents: 0.802
+      T60_single_p1_6_s: 10.9
+      T60_first30dB_p1_6_s: 2.6
+      time_to_minus30dB_s: 1.41
+      T60_first30dB_per_partial_s: [3.0, 2.17, 2.29, 2.9, 5.19, 1.8, 1.2, 1.15, 4.43, 1.39, 1.56, 2.3]
+      T60_single_per_partial_s: [15.2, 11.8, 14.9, 9.7, 9.89, 10.0, 10.9, 8.75, 3.25, 4.06, 5.0, 3.47]
+      two_stage:
+        T60_early_s: 3.96
+        T60_late_s: 14.7
+        early_late_ratio: 0.255
+        drop_db: 26.7
+        beat_period_s: 1.98
+        beat_depth_db: 4.73
+        two_stage_frac: 1.0
+        beat_frac: 0.5
+        three_mode_frac: 0.75
+        rms_db: 2.31
+        rms_line_db: 5.49
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 28.8
+        late_valid: 1.0
+        T60_late_raw_s: 14.7
+      velocity:
+        peak_dbfs_v4_8_12_16: [-17.24, -13.45, -9.95, -3.45]
+        peak_range_v4_v16_db: 13.8
+        centroid_hz_v4_8_12_16: [678, 816, 933, 1136]
+        centroid_ratio_v16_v4: 1.67
+        harm_centroid_ratio_v16_v4: 1.61
+        slope_all_db_oct_v4_8_12_16: [-25.19, -24.15, -21.24, -15.62]
+      attack_noise:
+        valid_v4_8_12_16: [true, true, true, true]
+        unmeasurable_reason_v8: null
+        rel_db_v4_8_12_16: [-10.44, -9.86, -9.88, -9.77]
+        centroid_hz_v4_8_12_16: [519, 543, 563, 615]
+        method_floor_300ms_rel_db: [-35.75, -34.96, -37.43, -36.7]
+        band_limited_hz: null
+    A4:
+      midi: 69
+      f1_hz: 440.1126
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: 0.443
+      f0_fit_hz: 440.1439
+      B: 0.000647
+      B_determined_layers: 4
+      B_raw_median: 0.000647
+      B_low_n2_12: 0.000631
+      B_fit_rms_cents: 1.15
+      T60_single_p1_6_s: 12.5
+      T60_first30dB_p1_6_s: 3.56
+      time_to_minus30dB_s: 0.67
+      T60_first30dB_per_partial_s: [1.53, 2.79, 3.64, 3.56, 3.96, null, 1.66, 1.38, null, 0.819, null, null]
+      T60_single_per_partial_s: [19.2, 13.8, 12.5, 12.4, 12.1, 9.59, 10.6, 10.2, 14.1, 4.69, 4.03, 9.45]
+      two_stage:
+        T60_early_s: 3.58
+        T60_late_s: 16.7
+        early_late_ratio: 0.227
+        drop_db: 27.5
+        beat_period_s: 1.83
+        beat_depth_db: 5.32
+        two_stage_frac: 1.0
+        beat_frac: 0.25
+        three_mode_frac: 0.5
+        rms_db: 2.7
+        rms_line_db: 6.27
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 26.6
+        late_valid: 1.0
+        T60_late_raw_s: 16.7
+      velocity:
+        peak_dbfs_v4_8_12_16: [-20.27, -15.22, -11.94, -7.13]
+        peak_range_v4_v16_db: 13.1
+        centroid_hz_v4_8_12_16: [670, 826, 966, 1142]
+        centroid_ratio_v16_v4: 1.7
+        harm_centroid_ratio_v16_v4: 1.62
+        slope_all_db_oct_v4_8_12_16: [-24.3, -21.43, -18.55, -15.35]
+      attack_noise:
+        valid_v4_8_12_16: [true, true, true, true]
+        unmeasurable_reason_v8: null
+        rel_db_v4_8_12_16: [-7.25, -7.26, -8.21, -8.2]
+        centroid_hz_v4_8_12_16: [516, 593, 598, 641]
+        method_floor_300ms_rel_db: [-19.79, -27.77, -30.69, -27.04]
+        band_limited_hz: null
+    C5:
+      midi: 72
+      f1_hz: 524.5295
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: 4.22
+      f0_fit_hz: 524.261
+      B: 0.000817
+      B_determined_layers: 4
+      B_raw_median: 0.000817
+      B_low_n2_12: 0.000819
+      B_fit_rms_cents: 0.605
+      T60_single_p1_6_s: 11.2
+      T60_first30dB_p1_6_s: 0.904
+      time_to_minus30dB_s: 0.64
+      T60_first30dB_per_partial_s: [1.72, 3.07, 0.925, 0.883, 0.788, 0.805, 3.18, 1.14, null, null, null, null]
+      T60_single_per_partial_s: [12.0, 15.2, 11.1, 11.3, 9.75, 9.59, 6.17, 3.54, 3.85, 3.68, 3.28, 2.66]
+      two_stage:
+        T60_early_s: 3.43
+        T60_late_s: 14.4
+        early_late_ratio: 0.214
+        drop_db: 31.8
+        beat_period_s: 2.2
+        beat_depth_db: 8.47
+        two_stage_frac: 1.0
+        beat_frac: 0.5
+        three_mode_frac: 0.625
+        rms_db: 3.11
+        rms_line_db: 7.05
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 32.5
+        late_valid: 1.0
+        T60_late_raw_s: 14.4
+      velocity:
+        peak_dbfs_v4_8_12_16: [-24.29, -20.17, -14.68, -8.26]
+        peak_range_v4_v16_db: 16.0
+        centroid_hz_v4_8_12_16: [809, 935, 1101, 1378]
+        centroid_ratio_v16_v4: 1.7
+        harm_centroid_ratio_v16_v4: 1.62
+        slope_all_db_oct_v4_8_12_16: [-26.33, -22.42, -17.64, -14.31]
+      attack_noise:
+        valid_v4_8_12_16: [true, true, true, true]
+        unmeasurable_reason_v8: null
+        rel_db_v4_8_12_16: [-7.65, -8.02, -8.4, -8.74]
+        centroid_hz_v4_8_12_16: [671, 680, 696, 820]
+        method_floor_300ms_rel_db: [-30.25, -31.2, -30.26, -29.37]
+        band_limited_hz: null
+    D#5:
+      midi: 75
+      f1_hz: 623.081
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: 2.3
+      f0_fit_hz: 622.9635
+      B: 0.00109
+      B_determined_layers: 3
+      B_raw_median: 0.00109
+      B_low_n2_12: 0.00107
+      B_fit_rms_cents: 0.927
+      T60_single_p1_6_s: 6.94
+      T60_first30dB_p1_6_s: 1.9
+      time_to_minus30dB_s: 1.21
+      T60_first30dB_per_partial_s: [3.31, 1.88, 1.9, null, null, null, 13.3, 0.958, null, null, null, null]
+      T60_single_per_partial_s: [16.3, 10.5, 7.42, 6.47, 5.04, 3.99, 3.45, 2.18, 2.18, 1.94, 1.28, 1.64]
+      two_stage:
+        T60_early_s: 3.0
+        T60_late_s: 9.88
+        early_late_ratio: 0.371
+        drop_db: 16.2
+        beat_period_s: 1.17
+        beat_depth_db: 9.62
+        two_stage_frac: 1.0
+        beat_frac: 1.0
+        three_mode_frac: 1.0
+        rms_db: 2.52
+        rms_line_db: 4.8
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 40.2
+        late_valid: 1.0
+        T60_late_raw_s: 9.88
+      velocity:
+        peak_dbfs_v4_8_12_16: [-21.0, -18.02, -13.91, -6.66]
+        peak_range_v4_v16_db: 14.3
+        centroid_hz_v4_8_12_16: [790, 873, 1017, 1346]
+        centroid_ratio_v16_v4: 1.7
+        harm_centroid_ratio_v16_v4: 1.52
+        slope_all_db_oct_v4_8_12_16: [-25.89, -24.28, -19.32, -15.49]
+      attack_noise:
+        valid_v4_8_12_16: [false, false, true, true]
+        unmeasurable_reason_v8: 方法の床(0.3 s 後)と差が 6 dB 未満
+        rel_db_v4_8_12_16: [-8.28, -8.22, -7.18, -8.62]
+        centroid_hz_v4_8_12_16: [583, 614, 715, 791]
+        method_floor_300ms_rel_db: [-12.97, -12.52, -17.51, -20.52]
+        band_limited_hz: null
+    F#5:
+      midi: 78
+      f1_hz: 742.0485
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: 4.81
+      f0_fit_hz: 740.8486
+      B: 0.00146
+      B_determined_layers: 4
+      B_raw_median: 0.00146
+      B_low_n2_12: 0.00159
+      B_fit_rms_cents: 1.14
+      T60_single_p1_6_s: 13.3
+      T60_first30dB_p1_6_s: 1.77
+      time_to_minus30dB_s: 0.72
+      T60_first30dB_per_partial_s: [1.81, 3.85, 1.72, 1.35, null, null, null, null, null, null, null, null]
+      T60_single_per_partial_s: [16.1, 12.3, 10.6, 12.0, 14.3, 15.1, null, null, null, null, null, null]
+      two_stage:
+        T60_early_s: 2.42
+        T60_late_s: 19.0
+        early_late_ratio: 0.145
+        drop_db: 26.3
+        beat_period_s: 2.74
+        beat_depth_db: 7.91
+        two_stage_frac: 1.0
+        beat_frac: 0.625
+        three_mode_frac: 0.625
+        rms_db: 2.06
+        rms_line_db: 6.34
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 30.9
+        late_valid: 1.0
+        T60_late_raw_s: 19.0
+      velocity:
+        peak_dbfs_v4_8_12_16: [-18.51, -14.91, -11.17, -5.36]
+        peak_range_v4_v16_db: 13.2
+        centroid_hz_v4_8_12_16: [795, 850, 939, 1120]
+        centroid_ratio_v16_v4: 1.41
+        harm_centroid_ratio_v16_v4: 1.3
+        slope_all_db_oct_v4_8_12_16: [-25.05, -24.25, -20.59, -17.58]
+      attack_noise:
+        valid_v4_8_12_16: [true, true, true, true]
+        unmeasurable_reason_v8: null
+        rel_db_v4_8_12_16: [-12.9, -11.33, -13.17, -13.52]
+        centroid_hz_v4_8_12_16: [669, 718, 710, 770]
+        method_floor_300ms_rel_db: [-28.59, -30.76, -31.55, -27.66]
+        band_limited_hz: null
+    A5:
+      midi: 81
+      f1_hz: 883.9482
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: 7.75
+      f0_fit_hz: 882.5091
+      B: 0.00183
+      B_determined_layers: 4
+      B_raw_median: 0.00183
+      B_low_n2_12: 0.00182
+      B_fit_rms_cents: 1.94
+      T60_single_p1_6_s: 4.64
+      T60_first30dB_p1_6_s: 1.98
+      time_to_minus30dB_s: 0.67
+      T60_first30dB_per_partial_s: [2.2, 1.77, 3.8, 1.37, null, null, null, null, null, null, null, null]
+      T60_single_per_partial_s: [13.1, 10.0, 5.12, 4.16, 2.52, 2.43, 1.68, 1.44, 1.22, 1.46, 1.22, 1.31]
+      two_stage:
+        T60_early_s: 1.83
+        T60_late_s: 7.41
+        early_late_ratio: 0.258
+        drop_db: 26.7
+        beat_period_s: 1.12
+        beat_depth_db: 6.87
+        two_stage_frac: 1.0
+        beat_frac: 0.375
+        three_mode_frac: 0.5
+        rms_db: 2.42
+        rms_line_db: 6.11
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 22.6
+        late_valid: 1.0
+        T60_late_raw_s: 7.41
+      velocity:
+        peak_dbfs_v4_8_12_16: [-21.67, -16.06, -12.23, -6.19]
+        peak_range_v4_v16_db: 15.5
+        centroid_hz_v4_8_12_16: [860, 1027, 1223, 1502]
+        centroid_ratio_v16_v4: 1.75
+        harm_centroid_ratio_v16_v4: 1.55
+        slope_all_db_oct_v4_8_12_16: [-25.07, -26.39, -28.35, -25.04]
+      attack_noise:
+        valid_v4_8_12_16: [true, true, true, true]
+        unmeasurable_reason_v8: null
+        rel_db_v4_8_12_16: [-5.47, -4.76, -5.98, -6.31]
+        centroid_hz_v4_8_12_16: [670, 772, 762, 847]
+        method_floor_300ms_rel_db: [-15.7, -26.29, -26.52, -19.44]
+        band_limited_hz: null
+    C6:
+      midi: 84
+      f1_hz: 1050.175
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: 6.07
+      f0_fit_hz: 1049.726
+      B: 0.00252
+      B_determined_layers: 4
+      B_raw_median: 0.00252
+      B_low_n2_12: 0.00245
+      B_fit_rms_cents: 1.1
+      T60_single_p1_6_s: 5.68
+      T60_first30dB_p1_6_s: 1.19
+      time_to_minus30dB_s: 0.38
+      T60_first30dB_per_partial_s: [1.02, 1.19, 1.56, null, null, null, null, null, null, null, null, null]
+      T60_single_per_partial_s: [5.68, 4.59, 5.15, 5.89, null, 7.59, null, null, null, null, null, null]
+      two_stage:
+        T60_early_s: 1.42
+        T60_late_s: 14.6
+        early_late_ratio: 0.119
+        drop_db: 26.1
+        beat_period_s: 8.5
+        beat_depth_db: 11.3
+        two_stage_frac: 0.75
+        beat_frac: 0.0
+        three_mode_frac: 0.375
+        rms_db: 2.28
+        rms_line_db: 7.0
+        n_fits_p1_6: [4, 4, 4, 4, 4, 4]
+        late_observed_db: 16.1
+        late_valid: 1.0
+        T60_late_raw_s: 14.6
+      velocity:
+        peak_dbfs_v4_8_12_16: [-18.72, -14.08, -8.35, -4.04]
+        peak_range_v4_v16_db: 14.7
+        centroid_hz_v4_8_12_16: [879, 1000, 1311, 1544]
+        centroid_ratio_v16_v4: 1.76
+        harm_centroid_ratio_v16_v4: 1.47
+        slope_all_db_oct_v4_8_12_16: [-21.12, -24.35, -26.99, -29.01]
+      attack_noise:
+        valid_v4_8_12_16: [false, false, true, true]
+        unmeasurable_reason_v8: 方法の床(0.3 s 後)と差が 6 dB 未満
+        rel_db_v4_8_12_16: [-4.5, -4.89, -5.47, -5.44]
+        centroid_hz_v4_8_12_16: [721, 785, 952, 995]
+        method_floor_300ms_rel_db: [-7.08, -9.4, -14.8, -13.84]
+        band_limited_hz: null
+    D#6:
+      midi: 87
+      f1_hz: 1251.543
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: 9.76
+      f0_fit_hz: 1249.432
+      B: 0.00311
+      B_determined_layers: 4
+      B_raw_median: 0.00311
+      B_low_n2_12: 0.00296
+      B_fit_rms_cents: 1.27
+      T60_single_p1_6_s: 2.67
+      T60_first30dB_p1_6_s: 1.51
+      time_to_minus30dB_s: 0.57
+      T60_first30dB_per_partial_s: [1.55, 1.47, 1.88, 1.21, null, null, null, null, null, null, null, null]
+      T60_single_per_partial_s: [8.02, 3.61, 4.45, 1.73, 1.51, 1.0, 0.548, 0.448, 1.0, 0.638, null, null]
+      two_stage:
+        T60_early_s: 1.88
+        T60_late_s: 4.49
+        early_late_ratio: 0.361
+        drop_db: 22.2
+        beat_period_s: 1.35
+        beat_depth_db: 5.72
+        two_stage_frac: 0.75
+        beat_frac: 0.375
+        three_mode_frac: 0.375
+        rms_db: 2.68
+        rms_line_db: 4.74
+        n_fits_p1_6: [4, 4, 4, 3, 0, 0]
+        late_observed_db: 33.8
+        late_valid: 1.0
+        T60_late_raw_s: 4.49
+      velocity:
+        peak_dbfs_v4_8_12_16: [-20.75, -13.77, -10.88, -5.43]
+        peak_range_v4_v16_db: 15.3
+        centroid_hz_v4_8_12_16: [1028, 1187, 1321, 1535]
+        centroid_ratio_v16_v4: 1.49
+        harm_centroid_ratio_v16_v4: 1.26
+        slope_all_db_oct_v4_8_12_16: [-24.31, -26.39, -28.13, -28.31]
+      attack_noise:
+        valid_v4_8_12_16: [true, true, true, true]
+        unmeasurable_reason_v8: null
+        rel_db_v4_8_12_16: [-3.63, -4.02, -4.11, -4.0]
+        centroid_hz_v4_8_12_16: [880, 1031, 1043, 1204]
+        method_floor_300ms_rel_db: [-16.64, -16.03, -20.3, -19.64]
+        band_limited_hz: null
+    F#6:
+      midi: 90
+      f1_hz: 1491.803
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: 13.8
+      f0_fit_hz: 1487.56
+      B: 0.00408
+      B_determined_layers: 3
+      B_raw_median: 0.0043
+      B_low_n2_12: 0.00408
+      B_fit_rms_cents: 1.78
+      T60_single_p1_6_s: 1.98
+      T60_first30dB_p1_6_s: 1.33
+      time_to_minus30dB_s: 0.29
+      T60_first30dB_per_partial_s: [0.895, 1.77, null, null, null, null, null, null, null, null, null, null]
+      T60_single_per_partial_s: [5.02, 2.78, 2.45, 1.51, 1.32, 0.965, 0.465, 1.34, null, null, null, null]
+      two_stage:
+        T60_early_s: 1.76
+        T60_late_s: 3.72
+        early_late_ratio: 0.439
+        drop_db: 18.1
+        beat_period_s: 0.52
+        beat_depth_db: 13.2
+        two_stage_frac: 1.0
+        beat_frac: 0.0
+        three_mode_frac: 0.0
+        rms_db: 2.77
+        rms_line_db: 4.38
+        n_fits_p1_6: [4, 4, 2, 0, 0, 0]
+        late_observed_db: 32.1
+        late_valid: 1.0
+        T60_late_raw_s: 3.72
+      velocity:
+        peak_dbfs_v4_8_12_16: [-22.48, -17.57, -12.6, -6.75]
+        peak_range_v4_v16_db: 15.7
+        centroid_hz_v4_8_12_16: [1122, 1297, 1468, 1657]
+        centroid_ratio_v16_v4: 1.48
+        harm_centroid_ratio_v16_v4: 1.2
+        slope_all_db_oct_v4_8_12_16: [-26.68, -28.17, -29.72, -27.03]
+      attack_noise:
+        valid_v4_8_12_16: [true, true, true, true]
+        unmeasurable_reason_v8: null
+        rel_db_v4_8_12_16: [-2.78, -2.1, -3.14, -3.45]
+        centroid_hz_v4_8_12_16: [906, 1019, 1142, 1240]
+        method_floor_300ms_rel_db: [-14.45, -17.89, -12.79, -13.93]
+        band_limited_hz: null
+    A6:
+      midi: 93
+      f1_hz: 1775.868
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: 15.5
+      f0_fit_hz: 1764.933
+      B: null
+      B_determined_layers: 0
+      B_raw_median: 0.00926
+      B_low_n2_12: null
+      B_fit_rms_cents: 14.7
+      T60_single_p1_6_s: 1.41
+      T60_first30dB_p1_6_s: 1.64
+      time_to_minus30dB_s: 0.27
+      T60_first30dB_per_partial_s: [0.873, 2.4, null, null, null, null, null, null, null, null]
+      T60_single_per_partial_s: [5.36, 2.37, 1.23, 1.59, 1.12, 1.15, 1.5, null, null, null]
+      two_stage:
+        T60_early_s: 1.58
+        T60_late_s: 4.66
+        early_late_ratio: 0.487
+        drop_db: 33.8
+        beat_period_s: 0.909
+        beat_depth_db: 5.94
+        two_stage_frac: 1.0
+        beat_frac: 0.25
+        three_mode_frac: 0.25
+        rms_db: 2.08
+        rms_line_db: 6.0
+        n_fits_p1_6: [4, 4, 0, 1, 0, 0]
+        late_observed_db: 59.4
+        late_valid: 1.0
+        T60_late_raw_s: 4.66
+      velocity:
+        peak_dbfs_v4_8_12_16: [-22.72, -18.7, -13.05, -6.64]
+        peak_range_v4_v16_db: 16.1
+        centroid_hz_v4_8_12_16: [1385, 1492, 1722, 1981]
+        centroid_ratio_v16_v4: 1.43
+        harm_centroid_ratio_v16_v4: 1.21
+        slope_all_db_oct_v4_8_12_16: [-30.1, -32.74, -32.91, -33.11]
+      attack_noise:
+        valid_v4_8_12_16: [true, true, false, false]
+        unmeasurable_reason_v8: null
+        rel_db_v4_8_12_16: [-5.13, -6.19, -8.14, -8.77]
+        centroid_hz_v4_8_12_16: [1429, 1496, 1508, 1770]
+        method_floor_300ms_rel_db: [-12.87, -12.62, -10.8, -12.9]
+        band_limited_hz: null
+    C7:
+      midi: 96
+      f1_hz: 2121.777
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: 23.6
+      f0_fit_hz: 2112.424
+      B: null
+      B_determined_layers: 0
+      B_raw_median: 0.00556
+      B_low_n2_12: null
+      B_fit_rms_cents: 8.0
+      T60_single_p1_6_s: 1.58
+      T60_first30dB_p1_6_s: 0.78
+      time_to_minus30dB_s: 0.28
+      T60_first30dB_per_partial_s: [0.78, null, null, null, null, null, null, null]
+      T60_single_per_partial_s: [3.73, 3.12, 1.58, 1.35, 1.03, null, null, null]
+      two_stage:
+        T60_early_s: 0.415
+        T60_late_s: null
+        early_late_ratio: 0.133
+        drop_db: 18.6
+        beat_period_s: 0.717
+        beat_depth_db: 3.79
+        two_stage_frac: 1.0
+        beat_frac: 0.0
+        three_mode_frac: 0.5
+        rms_db: 1.03
+        rms_line_db: 6.63
+        n_fits_p1_6: [4, 3, 2, 1, 1, 0]
+        late_observed_db: 48.4
+        late_valid: 0.0
+        T60_late_raw_s: 3.92
+      velocity:
+        peak_dbfs_v4_8_12_16: [-23.57, -16.69, -12.86, -5.83]
+        peak_range_v4_v16_db: 17.7
+        centroid_hz_v4_8_12_16: [1350, 1488, 1645, 1957]
+        centroid_ratio_v16_v4: 1.45
+        harm_centroid_ratio_v16_v4: 1.08
+        slope_all_db_oct_v4_8_12_16: [-26.67, -29.42, -31.27, -31.89]
+      attack_noise:
+        valid_v4_8_12_16: [true, false, true, false]
+        unmeasurable_reason_v8: 方法の床(0.3 s 後)と差が 6 dB 未満
+        rel_db_v4_8_12_16: [-4.99, -8.06, -7.65, -7.59]
+        centroid_hz_v4_8_12_16: [1658, 1605, 1859, 2037]
+        method_floor_300ms_rel_db: [-11.64, -11.97, -14.47, -8.58]
+        band_limited_hz: null
+    D#7:
+      midi: 99
+      f1_hz: 2517.166
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: 19.5
+      f0_fit_hz: 2502.01
+      B: null
+      B_determined_layers: 0
+      B_raw_median: 0.00918
+      B_low_n2_12: null
+      B_fit_rms_cents: 2.85
+      T60_single_p1_6_s: 1.62
+      T60_first30dB_p1_6_s: 0.613
+      time_to_minus30dB_s: 0.22
+      T60_first30dB_per_partial_s: [0.613, null, null, null, null, null, null]
+      T60_single_per_partial_s: [4.09, 2.0, 1.23, 0.57, null, null, null]
+      two_stage:
+        T60_early_s: 1.6
+        T60_late_s: 3.49
+        early_late_ratio: 0.441
+        drop_db: 18.3
+        beat_period_s: 0.495
+        beat_depth_db: 7.92
+        two_stage_frac: 0.75
+        beat_frac: 0.375
+        three_mode_frac: 0.375
+        rms_db: 2.57
+        rms_line_db: 6.25
+        n_fits_p1_6: [4, 2, 0, 0, 0, 0]
+        late_observed_db: 35.4
+        late_valid: 1.0
+        T60_late_raw_s: 3.49
+      velocity:
+        peak_dbfs_v4_8_12_16: [-28.98, -22.57, -16.29, -8.32]
+        peak_range_v4_v16_db: 20.7
+        centroid_hz_v4_8_12_16: [1488, 1649, 1905, 2210]
+        centroid_ratio_v16_v4: 1.49
+        harm_centroid_ratio_v16_v4: 1.04
+        slope_all_db_oct_v4_8_12_16: [-30.57, -35.12, -36.17, -37.31]
+      attack_noise:
+        valid_v4_8_12_16: [false, false, false, false]
+        unmeasurable_reason_v8: 方法の床(0.3 s 後)と差が 6 dB 未満
+        rel_db_v4_8_12_16: [-3.31, -5.31, -6.0, -6.44]
+        centroid_hz_v4_8_12_16: [1254, 1428, 1751, 2088]
+        method_floor_300ms_rel_db: [-1.04, -1.3, -3.03, -4.29]
+        band_limited_hz: null
+    F#7:
+      midi: 102
+      f1_hz: 3001.055
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: 23.9
+      f0_fit_hz: 3003.553
+      B: null
+      B_determined_layers: 0
+      B_raw_median: 0.0
+      B_low_n2_12: null
+      B_fit_rms_cents: 3.78
+      T60_single_p1_6_s: 0.955
+      T60_first30dB_p1_6_s: 1.33
+      time_to_minus30dB_s: 0.32
+      T60_first30dB_per_partial_s: [1.33, null, null, null, null, null]
+      T60_single_per_partial_s: [3.15, 0.955, 0.609, null, null, null]
+      two_stage:
+        T60_early_s: 1.46
+        T60_late_s: 3.91
+        early_late_ratio: 0.374
+        drop_db: 23.7
+        beat_period_s: null
+        beat_depth_db: null
+        two_stage_frac: 1.0
+        beat_frac: 0.0
+        three_mode_frac: 0.0
+        rms_db: 3.32
+        rms_line_db: 4.46
+        n_fits_p1_6: [4, 0, 0, 0, 0, 0]
+        late_observed_db: 31.4
+        late_valid: 1.0
+        T60_late_raw_s: 3.91
+      velocity:
+        peak_dbfs_v4_8_12_16: [-20.51, -17.03, -10.78, -3.11]
+        peak_range_v4_v16_db: 17.4
+        centroid_hz_v4_8_12_16: [1613, 1709, 1981, 2316]
+        centroid_ratio_v16_v4: 1.44
+        harm_centroid_ratio_v16_v4: 0.98
+        slope_all_db_oct_v4_8_12_16: [-28.86, -29.84, -34.32, -34.62]
+      attack_noise:
+        valid_v4_8_12_16: [false, false, false, false]
+        unmeasurable_reason_v8: 方法の床(0.3 s 後)と差が 6 dB 未満
+        rel_db_v4_8_12_16: [-0.84, -1.19, -1.69, -1.48]
+        centroid_hz_v4_8_12_16: [1597, 2002, 2328, 2578]
+        method_floor_300ms_rel_db: [-4.33, -4.83, -5.58, -6.44]
+        band_limited_hz: null
+    A7:
+      midi: 105
+      f1_hz: 3604.04
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: 40.8
+      f0_fit_hz: 3602.345
+      B: null
+      B_determined_layers: 0
+      B_raw_median: 0.0
+      B_low_n2_12: null
+      B_fit_rms_cents: 26.0
+      T60_single_p1_6_s: 1.0
+      T60_first30dB_p1_6_s: 0.614
+      time_to_minus30dB_s: 0.23
+      T60_first30dB_per_partial_s: [0.614, null, null, null, null]
+      T60_single_per_partial_s: [2.26, 1.0, 0.894, null, null]
+      two_stage:
+        T60_early_s: 1.17
+        T60_late_s: 2.96
+        early_late_ratio: 0.394
+        drop_db: 34.4
+        beat_period_s: 0.272
+        beat_depth_db: 10.1
+        two_stage_frac: 1.0
+        beat_frac: 0.75
+        three_mode_frac: 0.75
+        rms_db: 2.57
+        rms_line_db: 5.13
+        n_fits_p1_6: [4, 0, 0, 0, 0, 0]
+        late_observed_db: 36.4
+        late_valid: 1.0
+        T60_late_raw_s: 2.96
+      velocity:
+        peak_dbfs_v4_8_12_16: [-26.85, -20.74, -13.86, -3.78]
+        peak_range_v4_v16_db: 23.1
+        centroid_hz_v4_8_12_16: [1789, 1979, 2402, 2966]
+        centroid_ratio_v16_v4: 1.66
+        harm_centroid_ratio_v16_v4: 1.03
+        slope_all_db_oct_v4_8_12_16: [-37.84, -40.4, -41.41, -40.2]
+      attack_noise:
+        valid_v4_8_12_16: [false, false, false, false]
+        unmeasurable_reason_v8: 方法の床(0.3 s 後)と差が 6 dB 未満
+        rel_db_v4_8_12_16: [-2.96, -4.89, -5.74, -6.24]
+        centroid_hz_v4_8_12_16: [1783, 2336, 2704, 2987]
+        method_floor_300ms_rel_db: [-3.01, -3.1, -4.97, -7.52]
+        band_limited_hz: null
+    C8:
+      midi: 108
+      f1_hz: 4433.775
+      f1_source: [f1_peak]
+      f1_cents_vs_et440: 99.6
+      f0_fit_hz: 4433.775
+      B: null
+      B_determined_layers: 0
+      B_raw_median: 0.0
+      B_low_n2_12: null
+      B_fit_rms_cents: 0.0
+      T60_single_p1_6_s: 1.51
+      T60_first30dB_p1_6_s: null
+      time_to_minus30dB_s: 0.14
+      T60_first30dB_per_partial_s: [null, null, null, null]
+      T60_single_per_partial_s: [2.84, 1.51, 0.586, null]
+      two_stage:
+        T60_early_s: 0.422
+        T60_late_s: null
+        early_late_ratio: 0.00164
+        drop_db: 18.1
+        beat_period_s: null
+        beat_depth_db: null
+        two_stage_frac: 1.0
+        beat_frac: 0.0
+        three_mode_frac: 0.0
+        rms_db: 1.26
+        rms_line_db: 4.83
+        n_fits_p1_6: [3, 1, 2, 0, 0, 0]
+        late_observed_db: 26.2
+        late_valid: 0.0
+        T60_late_raw_s: 257.0
+      velocity:
+        peak_dbfs_v4_8_12_16: [-25.86, -20.91, -17.43, -8.44]
+        peak_range_v4_v16_db: 17.4
+        centroid_hz_v4_8_12_16: [1439, 1479, 2067, 2503]
+        centroid_ratio_v16_v4: 1.74
+        harm_centroid_ratio_v16_v4: 1.07
+        slope_all_db_oct_v4_8_12_16: [-32.2, -35.28, -37.83, -39.54]
+      attack_noise:
+        valid_v4_8_12_16: [false, false, false, false]
+        unmeasurable_reason_v8: 方法の床(0.3 s 後)と差が 6 dB 未満
+        rel_db_v4_8_12_16: [-0.59, -0.95, -1.05, -1.81]
+        centroid_hz_v4_8_12_16: [1609, 1857, 2608, 2788]
+        method_floor_300ms_rel_db: [-0.14, -0.11, -0.67, -2.17]
+        band_limited_hz: null

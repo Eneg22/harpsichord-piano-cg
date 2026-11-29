@@ -906,6 +906,10 @@ def write_pitch_map(R, sfz):
             "# - nominal_hz_A440: 平均律 A=440(解析では f0 の探索範囲を決めるためだけに使う。目標にはしない)。\n"
             "# - measured_*: PA0 の解析で測った値(f0_fit = 倍音の当てはめの f0、f1 = 第 1 倍音の山、セントは平均律 A=440 から)。\n")
     rt = parse_sfz(SFZ_RETUNED)
+    # E2a(analysis/piano_e2a.py)が足したファイルの行と、その説明の行は残す
+    old = yaml.safe_load(PITCH_MAP.read_text()).get("files", {}) if PITCH_MAP.exists() else {}
+    if PITCH_MAP.exists():
+        head += "".join(l + "\n" for l in PITCH_MAP.read_text().split("\n") if l.startswith("# - E2a") or l.startswith("#   SNR"))
     files = {}
     for r in sorted(R, key=lambda r: (note_to_midi(r["note"]), r["v"])):
         s = sfz.get(r["file"], {})
@@ -919,6 +923,9 @@ def write_pitch_map(R, sfz):
             "measured_f0_fit_hz": round(r["f0_fit"], 3), "measured_f1_hz": round(r["f1_fft"], 3),
             "measured_f0_pyin_hz": round(r["f0_pyin"], 3),
             "measured_cents_f0_fit": round(r["cents_fit_et440"], 2), "measured_cents_f1": round(r["cents_f1_et440"], 2)}
+    for k, v in old.items():
+        files.setdefault(k, v)
+    files = dict(sorted(files.items(), key=lambda kv: (kv[1]["midi"], kv[1]["velocity_layer"])))
     PITCH_MAP.write_text(head + yaml.safe_dump(clean({"files": files}), allow_unicode=True, sort_keys=False, width=200))
 
 
