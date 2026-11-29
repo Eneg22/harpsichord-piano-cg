@@ -1278,7 +1278,7 @@ class PianoAction:
         return smp
 
     def pose_angles(self) -> tuple:
-        """P0: 描画に渡す関節の角度(gui.py の joint_angles と同じ並び: 鍵、ウィペン、ジャック、ハンマー、レバー、ダンパー、
+        """P0: 描画に渡す関節の角度(P6 の 1 鍵の GUI〔C2 で削除〕の joint_angles と同じ並び: 鍵、ウィペン、ジャック、ハンマー、レバー、ダンパー、
         リフトレールの高さ)。読み出し済みの状態から(呼び出しなし)。"""
         s = self.state()
         return (s[0], s[2], s[4], s[8], s[6], s[10], self.damper.rail_offset() if self.p5 else 0.0)

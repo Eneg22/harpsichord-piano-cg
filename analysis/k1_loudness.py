@@ -105,9 +105,9 @@ def harp_render(evs, dur: float, params: WaveguideParams) -> tuple[np.ndarray, f
 
 
 def harp_params(master_db: float | None = None) -> WaveguideParams:
-    """演奏の既定(--synth waveguide = human_v1 + K1 の出力)。master_db を渡すと全体の音量だけを差し替える。"""
+    """演奏の既定(human_v1 + K1 の出力。src/audio/synths.py の load_synth_params)。master_db を渡すと全体の音量だけを差し替える。"""
     from src.audio.synths import load_synth_params
-    p = load_synth_params("waveguide")
+    p = load_synth_params()
     return p if master_db is None else replace(p, master_gain_db=master_db)
 
 
@@ -133,8 +133,8 @@ def piano_scale():
 
 
 def piano_chord():
-    import piano_pa1 as A
     import piano_pa6 as R
+    import piano_play as A
     from src.audio.piano_preset import load_with_preset
     return R.render(A.chord_events(list(range(13)), 1000.0, pedal=True), 3.5, load_with_preset(None))
 

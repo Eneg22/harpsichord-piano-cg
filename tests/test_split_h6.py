@@ -61,7 +61,7 @@ def test_physics_process_chord_and_gliss():
     shared = make_shared(n_keys, ctx)
     in_recv, in_send = ctx.Pipe(duplex=False)
     st_recv, st_send = ctx.Pipe(duplex=False)
-    cfg = dict(dt=None, speed=1.0, mute=True, synth="waveguide", blocksize=None, latency=None, audio="process")
+    cfg = dict(dt=None, speed=1.0, mute=True, blocksize=None, latency=None, audio="process")
     proc = ctx.Process(target=physics_main, args=(cfg, shared, in_recv, st_send), daemon=False)
     proc.start()
     try:

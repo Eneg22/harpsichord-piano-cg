@@ -1,8 +1,8 @@
-"""PA0: ピアノの参照音(Salamander Grand Piano V3)の解析と、今の仮の音(P7)との比較。測定専用(録音を再生に使わない)。
+"""PA0: ピアノの参照音(Salamander Grand Piano V3)の解析と、今の音(演奏の既定)との比較。測定専用(録音を再生に使わない)。
 
 実行:  .venv/bin/python analysis/piano_pa0.py [--no-synth]
 出力:  analysis/output/piano/            グラフ・CSV・results.json(コミットしない)
-       analysis/output/piano/synth/      仮の音のオフライン合成(測定用の WAV。コミットしない)
+       analysis/output/piano/synth/      今の音のオフライン合成(測定用の WAV。コミットしない)
        analysis/targets/piano_targets.yaml   目標値の要約(コミットする)
        reference/piano/pitch_map.yaml        ファイル名 → 音名・強さの段階・.sfz の強さの範囲・測った基本周波数
 
@@ -11,8 +11,11 @@
   倍音の大きさ(倍音の傾き・倍音の重心)は、左右のマイクの打ち消し(くし形)を避けるため L と R のパワー平均でも求める。
 - 減衰は dB の直線あてはめ(T60 = −60 / 傾き)と、折れ線(2 段の減衰)のあてはめの両方。録音は部屋・響板を含む
   →「録音された音の目標」として扱う。
-- 仮の音は、物理(PianoKeyboard、ヘッドレス)で押す力ごとに押して得たイベントを、合成のコード(src/audio/piano_temp.py の
-  render_offline)にそのまま渡して作る。合成・物理のコードと仕様は変えない。鍵は押したまま(録音と同じく、離さずに減衰させる)。
+- 比べる合成の音は、物理(PianoKeyboard、ヘッドレス)で押す力ごとに押して得たイベントを、演奏の既定の音(src/audio/piano_preset.py の
+  load_with_preset = piano_human_v1。src/audio/piano_unison.py の render_offline)にそのまま渡して作る。合成・物理のコードと仕様は
+  変えない。鍵は押したまま(録音と同じく、離さずに減衰させる)。
+  C2: PA0 を実行したときは P7 の仮の音(src/audio/piano_temp.py)で比べていた。仮の音を消したので今の音にした。もう一度実行すると、
+  piano_targets.yaml の velocity_to_force_proposal(押す力 ↔ 録音の段階の案)は今の音の値で書き直される(録音の目標は変わらない)。
 - ハプシコードの A0(analysis/harpsichord_a0.py)の基本の関数は import で流用する。
 """
 from __future__ import annotations
@@ -48,7 +51,7 @@ NOTES = ("C4", "D#4", "F#4", "A4", "C5")
 N_VEL = 16
 FORCES_GF = (60, 80, 120, 200, 400, 1000)
 SYN_KEY = {"C4": 0, "D#4": 3, "F#4": 6, "A4": 9, "C5": 12}   # 13 鍵(C4〜C5)の鍵の番号
-SYN_DUR_S = 12.0          # 仮の音の合成の長さ(録音は 13〜16 s)
+SYN_DUR_S = 12.0          # 今の音の合成の長さ(録音は 13〜16 s)
 F_MAX_PARTIAL = 9000.0    # 減衰・倍音の傾きを測る倍音の上限 [Hz]
 N_PARTIALS_MAX = 30
 T_SPEC = 0.10             # 「打弦の 0.1 秒後」
@@ -434,7 +437,7 @@ def analyze(path: Path, note: str, keep_tracks: bool = False) -> dict:
 
 def sigma_fit(items):
     """減衰率 σ = ln(1000)/T60 を σ(f) = b1 + b3·f² で当てはめる(A0 と同じ形。Chaigne & Askenfelt の損失の形)と、
-    べき乗 T60 = T60_1k·(f/1 kHz)^(−exp)(今の仮の音の式の形)。r² > 0.5 の倍音だけ。"""
+    べき乗 T60 = T60_1k·(f/1 kHz)^(−exp)(導波管の損失の式の形)。r² > 0.5 の倍音だけ。"""
     ok = [(f, T) for f, T, r2 in items if T and np.isfinite(T) and T > 0 and r2 > 0.5]
     if len(ok) < 4:
         return None
@@ -451,18 +454,19 @@ def sigma_fit(items):
             "pow_rms_rel_err": float(np.sqrt(np.mean(((TT - predT) / TT) ** 2))), "n_used": len(ok)}
 
 
-# ====================================================================== 仮の音(P7)を押す力ごとに合成
+# ====================================================================== 今の音を押す力ごとに合成
 
 def synth_all() -> tuple[list[dict], dict]:
-    """5 音 × 6 段階の押す力で、物理(ヘッドレス)→ イベント → 仮の音(オフライン)。WAV を SYN_DIR に書き、解析する。"""
+    """5 音 × 6 段階の押す力で、物理(ヘッドレス)→ イベント → 今の音(オフライン)。WAV を SYN_DIR に書き、解析する。"""
     sys.path.insert(0, str(ROOT))
-    from src.audio.piano_temp import load_piano_temp_params, render_offline
+    from src.audio.piano_preset import load_with_preset
+    from src.audio.piano_unison import render_offline
     from src.events.types import Event, EventKind as K
     from src.physics.piano.keyboard import PianoKeyboard
     from src.physics.piano.rack import ramp
 
     SYN_DIR.mkdir(parents=True, exist_ok=True)
-    pt, _ = load_piano_temp_params()
+    pt = load_with_preset(None)
     kb = PianoKeyboard(share_pose=False)
     dt = kb.dt
     fs = 48000.0
@@ -713,7 +717,7 @@ def plot_velocity(S, SS):
                 ax2 = ax.twiny()
                 syn = np.array(SS[note][k], float)
                 ys = syn - syn[-1] if kind == "db" else syn
-                ax2.semilogx(SS[note]["gf"], ys, "^-", color="C3", label="temp synth (top axis, gf)")
+                ax2.semilogx(SS[note]["gf"], ys, "^-", color="C3", label="synth (top axis, gf)")
                 if k == "peak_dbfs":
                     rm = np.array(SS[note]["rms01_dbfs"], float)
                     ax2.semilogx(SS[note]["gf"], rm - rm[-1], "v--", color="C3", alpha=0.5, ms=3, label="syn RMS 0–0.1 s")
@@ -743,7 +747,7 @@ def plot_t60(S, SS):
         if SS:
             sp = SS[note]["partials_200gf"]
             ax.semilogy([p["f_hz"] for p in sp], [p["T60_s"] or np.nan for p in sp], "s-", color="C3",
-                        label="temp synth 200 gf")
+                        label="synth 200 gf")
         ax.set_xlabel("partial frequency [Hz]")
         ax.set_title(note)
         ax.grid(alpha=0.3, which="both")
@@ -768,7 +772,7 @@ def plot_B_f0(R, S, SS, sfzc):
         ax[2].plot(f0, S[note]["cents_f1_et440_median"], "x", color=f"C{k}", ms=8)
         ax[2].plot(f0, -sfzc["tune_cents_5notes"][note], "*", color="k", ms=9)
     if SS:
-        ax[0].axhline(SS["C4"]["B"][3], color="C3", ls="--", label="temp synth (measured, 200 gf)")
+        ax[0].axhline(SS["C4"]["B"][3], color="C3", ls="--", label="synth (measured, 200 gf)")
     ax[0].set_xscale("log"); ax[0].set_yscale("log")
     ax[0].set_xlabel("f0 [Hz]"); ax[0].set_ylabel("B"); ax[0].set_title("inharmonicity B (dots: v1–v16)")
     ax[0].legend(fontsize=7); ax[0].grid(alpha=0.3, which="both")
@@ -934,7 +938,7 @@ def check(R) -> list[str]:
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--no-synth", action="store_true", help="仮の音の合成と比較をしない")
+    ap.add_argument("--no-synth", action="store_true", help="今の音の合成と比較をしない")
     a = ap.parse_args(argv)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     sfz = parse_sfz(SFZ)
@@ -957,7 +961,7 @@ def main(argv=None):
     G = global_trends(S)
     Rs, sinfo, SS, MP = [], {}, {}, {}
     if not a.no_synth:
-        print("synth (temp piano, P7) ...")
+        print("synth (default piano sound) ...")
         Rs, sinfo = synth_all()
         SS = synth_summary(Rs)
         MP = mapping(S, SS)

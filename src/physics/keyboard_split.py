@@ -72,8 +72,8 @@ def physics_main(cfg: dict, pose_shared, in_conn, st_conn) -> None:
         lat = cfg["latency"] or DEFAULT_LATENCY
         lat = lat if lat in ("low", "high") else float(lat)
         cls = AudioProcess if cfg["audio"] == "process" else AudioThread
-        audio = cls(load_synth_params(cfg["synth"]), blocksize=cfg["blocksize"] or DEFAULT_BLOCKSIZE, latency=lat)
-        print(audio.describe() + f"  synth: {cfg['synth']}", flush=True)
+        audio = cls(load_synth_params(), blocksize=cfg["blocksize"] or DEFAULT_BLOCKSIZE, latency=lat)
+        print(audio.describe() + "  synth: harpsichord (human_v1)", flush=True)
 
     cid = p.connect(p.DIRECT)
     kbd, inp, _ = build_keyboard(cid, time_step=cfg["dt"])
@@ -186,7 +186,7 @@ def render_main(args) -> None:
     pose = make_shared(kb.n_keys, ctx)
     in_recv, in_send = ctx.Pipe(duplex=False)
     st_recv, st_send = ctx.Pipe(duplex=False)
-    cfg = dict(dt=args.dt, speed=args.speed, mute=args.mute, synth=args.synth, blocksize=args.blocksize,
+    cfg = dict(dt=args.dt, speed=args.speed, mute=args.mute, blocksize=args.blocksize,
                latency=args.latency, audio=args.audio)
     # daemon=False: 物理のプロセスが音声のプロセスを起動する(daemon のプロセスは子を持てない)。終了は下の finally で待つ
     proc = ctx.Process(target=physics_main, args=(cfg, pose, in_recv, st_send), daemon=False, name="physics")

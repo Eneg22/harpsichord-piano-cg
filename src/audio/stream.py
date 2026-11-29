@@ -1,4 +1,4 @@
-"""H5: sounddevice の OutputStream(コールバック方式)で仮の音を鳴らす。
+"""H5: sounddevice の OutputStream(コールバック方式)で音を鳴らす(音源は src/audio/synths.py の make_synth)。
 
 スレッド:
   物理ループ(メインスレッド)… post(ev) で queue.SimpleQueue に入れるだけ(待たない)
@@ -21,8 +21,6 @@ import sounddevice as sd
 from src.events.types import Event, EventKind
 
 from .synths import make_synth
-from .toy_synth import VoiceParams
-from .waveguide import WaveguideParams
 
 # 既定: ブロック 128 フレーム(48 kHz で 2.7 ms)+ latency "low"(デバイスが示す低遅延の値。決め打ちしない)。
 #   前提: 音声は別プロセス(src/audio/process.py、GUI の既定)。GUI の --auto で測った結果:
@@ -50,8 +48,9 @@ class LatencyRecord:
 
 
 class AudioOutput:
-    def __init__(self, params: VoiceParams | WaveguideParams, blocksize: int = DEFAULT_BLOCKSIZE, latency: str | float = DEFAULT_LATENCY,
+    def __init__(self, params, blocksize: int = DEFAULT_BLOCKSIZE, latency: str | float = DEFAULT_LATENCY,
                  device: int | str | None = None):
+        # params: 音源のパラメータ(WaveguideParams / UnisonParams / DualParams。型で make_synth が音源を選ぶ)
         info = sd.query_devices(device, kind="output")
         self.device_name = info["name"]
         self.hostapi = sd.query_hostapis(info["hostapi"])["name"]

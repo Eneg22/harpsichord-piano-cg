@@ -3,7 +3,7 @@
 
 実行: .venv/bin/python analysis/piano_pa2_targets.py    (8 プロセスで約 7 分)
       .venv/bin/python analysis/piano_pa2_targets.py --from-json   (当てはめはやり直さず、求める値の定義だけ変えたとき)
-出力: analysis/output/piano/pa2/rec_fits.json            当てはめの全結果(合成の解析 analysis/piano_pa2.py が読む)
+出力: analysis/output/piano/pa2/rec_fits.json            当てはめの全結果(合成の解析 analysis/piano_pa2.py〔C2 で削除〕が読んでいた)
       analysis/output/piano/pa2/C4_fit_n1_n2.png          C4 の第 1・第 2 倍音: 当てはめた曲線と録音(v4・v8・v12・v16)
       analysis/targets/piano_targets.yaml                  pa2_two_stage_beating を足す(書き直す)
 v1〜v3 は高い倍音の SNR が低い(PA0 と同じ理由)ので使わない。

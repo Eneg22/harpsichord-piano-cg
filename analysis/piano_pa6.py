@@ -28,7 +28,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "analysis"))
-import piano_pa1 as A  # noqa: E402
+import piano_play as A  # noqa: E402
 
 from src.audio.loudness import integrated_loudness  # noqa: E402
 from src.audio.piano_preset import load_with_preset  # noqa: E402

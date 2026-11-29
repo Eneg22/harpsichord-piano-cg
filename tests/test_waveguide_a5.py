@@ -17,13 +17,16 @@ def pluck(t, k=0):
 
 
 @pytest.mark.smoke
-def test_default_has_soundboard_and_a3_removes_it():
+def test_default_has_soundboard():
+    """既定(spec)と演奏の既定(load_synth_params)に響板が入っていて、こすれ音は (b) 弦の中。
+    C2: 前の名前は test_default_has_soundboard_and_a3_removes_it。--synth a3 / a2 で響板を外せることも確かめていた
+      (選択肢を消したので外した)。響板を外したときの違いは下の test_pitch_unchanged_by_soundboard などで確かめている。"""
     p, assumed = load_waveguide_params()
     assert p.soundboard.enabled and len(p.soundboard.freqs_hz) == len(p.soundboard.q) == len(p.soundboard.gains_db)
     assert "soundboard.resonances.gains_db" in assumed
-    assert not load_synth_params("a3").soundboard.enabled
-    assert not load_synth_params("a2").soundboard.enabled
-    assert load_synth_params("a3").noise_mode == "in"          # A3 の最終版はこすれ音 (b)
+    assert p.noise_mode == "in"                                # 人間の試聴でこすれ音 (b) にした(A3)
+    g = load_synth_params()
+    assert g.soundboard == p.soundboard and g.noise_mode == "in"
 
 
 def test_response_follows_spec_at_isolated_resonance():

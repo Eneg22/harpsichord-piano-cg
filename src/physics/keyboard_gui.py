@@ -1,9 +1,10 @@
 """H6 GUI: 13 鍵(C4〜C5)を PC キーボードで弾く。A W S E D F T G Y H U J K = C4 C#4 D4 D#4 E4 F4 F#4 G4 G#4 A4 A#4 B4 C5。
 
-実行:  .venv/bin/python -m src.physics.keyboard_gui [--speed 1.0] [--seconds N] [--mute] [--synth waveguide|8ft|...]
+実行:  .venv/bin/python -m src.physics.keyboard_gui [--speed 1.0] [--seconds N] [--mute]
                                                    [--log-keys] [--auto scale|chord|gliss] [--view front|side]
                                                    [--single-process] [--instrument harpsichord|piano]
-                                                   [--preset 名前](ピアノだけ。音色のプリセット。既定 piano_human_v1、pa4 で PA4 の音色)
+                                                   [--preset 名前](ピアノの音色のプリセット。既定 piano_human_v1)
+  音は演奏の既定だけ(ハプシコード human_v1、ピアノ piano_human_v1。src/audio/synths.py)。C2 で古い版の選択肢 --synth を消した。
   K1: 既定は、演奏中に Tab でハプシコード ⇔ ピアノを切り替える(src/physics/dual_gui.py)。--instrument = 起動したときの楽器。
       --no-switch で K1 の前の動作(1 つの楽器だけ。下の説明はその動作)。--single-process は切り替えなし。
   切り替えなしの既定は「描画と物理を別プロセス」(src/physics/keyboard_split.py。H6 の対策案1)。
@@ -11,7 +12,6 @@
   --speed     実時間に対する進み方の倍率(0.1 なら 10 倍のスローモーション)。物理の 1 ステップは変えず、待ち時間だけ延ばす
   --seconds   実時間で N 秒たったら自動終了(動作確認用)
   --mute      音を出さない(イベントは作って数える)
-  --synth     音源(key_gui と同じ選択肢。既定 waveguide = human_v1)
   --log-keys  PC キーボードから受け取ったキーの通知(時刻・キー・TRIG/DOWN/REL)をすべて tests/output/h6_gui_keys.csv に残す。
               同時押しで鳴らない鍵があったとき: その鍵の TRIG がログに無ければキーボード(機種の同時押しの制限)か OS の段階で
               落ちている。TRIG があるのに鳴らなければ、こちらの処理の問題。
@@ -70,7 +70,6 @@ def main() -> None:
     ap.add_argument("--seconds", type=float, default=None)
     ap.add_argument("--speed", type=float, default=1.0)
     ap.add_argument("--mute", action="store_true")
-    ap.add_argument("--synth", default="waveguide")
     ap.add_argument("--blocksize", type=int, default=None)
     ap.add_argument("--latency", default=None)
     ap.add_argument("--audio", choices=["process", "thread"], default="process")
@@ -82,7 +81,7 @@ def main() -> None:
     # P1: 楽器の選択。既定はハプシコード(今までの動作のまま)。piano は src/physics/piano/gui.py(同じ 3 プロセス構成)
     # K1: 既定は 2 つの楽器を演奏中に Tab で切り替える(src/physics/dual_gui.py)。--instrument は起動したときに選んでいる楽器
     ap.add_argument("--instrument", choices=["harpsichord", "piano"], default="harpsichord")
-    # PA5: ピアノの音色のプリセット(tools/tone_presets/<名前>.yaml、音色調整ツールで保存したもの)。指定しなければ PA4 の音
+    # PA5: ピアノの音色のプリセット(tools/tone_presets/<名前>.yaml、音色調整ツールで保存したもの)。指定しなければ piano_human_v1
     ap.add_argument("--preset", default=None)
     # K1: 切り替えなし(K1 の前の動作。--instrument の楽器だけ)。--single-process も切り替えなし(dual_gui.py の説明)
     ap.add_argument("--no-switch", action="store_true")
@@ -127,8 +126,8 @@ def run_single(args) -> None:
         lat = args.latency or DEFAULT_LATENCY
         lat = lat if lat in ("low", "high") else float(lat)
         cls = AudioProcess if args.audio == "process" else AudioThread
-        audio = cls(load_synth_params(args.synth), blocksize=args.blocksize or DEFAULT_BLOCKSIZE, latency=lat)
-        print(audio.describe() + f"  synth: {args.synth}")
+        audio = cls(load_synth_params(), blocksize=args.blocksize or DEFAULT_BLOCKSIZE, latency=lat)
+        print(audio.describe() + "  synth: harpsichord (human_v1)")
         print("  遅れの評価は Mac 内蔵スピーカーか有線イヤホンで(Bluetooth は遅れが大きい)。")
 
     cid = p.connect(p.GUI)

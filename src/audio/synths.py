@@ -1,55 +1,31 @@
-"""音源の切り替え。waveguide = 導波管の弦 8' + 4' + うなり + 弾き始め + 響板 + 機構音(既定。人間の聴感調整 human_v1)/
-8ft = 既定から 4' を外す / a4 = A4 の標準(human_v1 の前。4' なし)/ a5 = A5 の音(機構音なし)/ a3 = A3 の最終版(響板なし)/
-a2 = A2 の音(A3 の励振・こすれ音・高い倍音の T60 の補正と響板を外す)/ a1 = A1 の導波管 1 本 / toy = H5 の仮の音(比較用)。
+"""音源の選び方。演奏の既定の音だけを持つ(C2 で古い版の選択肢 --synth 8ft・a1〜a5・toy、ピアノの pa1〜pa3・piano_temp を消した。
+Git の履歴に残る)。
+  ハプシコード: 導波管の弦 8' + 4' + うなり + 弾き始め + 響板 + 機構音(人間の聴感調整 human_v1)+ K1 の出力(全体の音量 + リミッター)
+  ピアノ:       src/audio/piano_preset.py の load_with_preset(piano_human_v1 + PA6 の出力)
 
 音声プロセスへは「パラメータ(frozen dataclass、pickle できる)」だけを渡し、音源はそのプロセスの中で作る。
-どちらの音源も handle(ev) / render(n) / n_active を持つ。
+どの音源も handle(ev) / render(n) / n_active を持つ。
 """
 from __future__ import annotations
 
-from .toy_synth import ToySynth, VoiceParams, load_voice_params
-from .waveguide import (A2_OVERRIDE, A3_OVERRIDE, A4_OVERRIDE, A5_OVERRIDE, NO_4FT_OVERRIDE, WaveguideParams,
-                        WaveguideSynth, load_waveguide_params)
-
-SYNTH_NAMES = ("waveguide", "8ft", "a4", "a5", "a3", "a2", "a1", "toy")
+from .waveguide import WaveguideParams, WaveguideSynth, load_waveguide_params
 
 
-def load_synth_params(name: str = "waveguide") -> VoiceParams | WaveguideParams:
-    if name == "waveguide":
-        return load_waveguide_params(k1=True)[0]            # K1: 全体の音量 + リミッター(ピアノと大きさをそろえる)
-    if name == "8ft":
-        return load_waveguide_params(**NO_4FT_OVERRIDE)[0]     # 4' を外す(聞き比べ用)
-    if name == "a4":
-        return load_waveguide_params(**A4_OVERRIDE)[0]         # A4 の標準(human_v1 の前)に戻す
-    if name == "a5":
-        return load_waveguide_params(**A5_OVERRIDE)[0]         # A5 の音(機構音なし)に戻す
-    if name == "a3":
-        return load_waveguide_params(**A3_OVERRIDE)[0]         # A3 の最終版(響板なし)に戻す
-    if name == "a2":
-        return load_waveguide_params(**A2_OVERRIDE)[0]         # A2 の音に戻す
-    if name == "a1":
-        return load_waveguide_params(beat_enabled=False, **A2_OVERRIDE)[0]   # A1 の音(うなりなし)に戻す
-    if name == "toy":
-        return load_voice_params()[0]
-    raise ValueError(f"unknown synth {name!r} (choices: {SYNTH_NAMES})")
+def load_synth_params() -> WaveguideParams:
+    """演奏の既定のハプシコードの音(human_v1 + K1 の全体の音量 + リミッター。ピアノと大きさをそろえる)。"""
+    return load_waveguide_params(k1=True)[0]
 
 
 def make_synth(fs: float, params):
-    """パラメータの型で音源を選ぶ。P6: PianoTempParams ならピアノの仮の音(src/audio/piano_temp.py)。
-    PA1: PianoParams ならピアノの音(src/audio/piano.py)。PA2: UnisonParams なら 1 音 3 本の弦(src/audio/piano_unison.py)。
-    K1: DualParams ならハプシコードとピアノの 2 つ(src/audio/dual.py)。"""
+    """パラメータの型で音源を選ぶ。WaveguideParams = ハプシコード(src/audio/waveguide.py)、
+    UnisonParams = ピアノ(1 音 3 本の弦 + 駒 + 響板。src/audio/piano_unison.py)、
+    DualParams = ハプシコードとピアノの 2 つ(K1。src/audio/dual.py)。"""
     from .dual import DualParams, DualSynth
-    from .piano import PianoParams, PianoSynth
-    from .piano_temp import PianoTempParams, PianoTempSynth
     from .piano_unison import UnisonParams, UnisonSynth
-    if isinstance(params, DualParams):           # K1: ハプシコードとピアノを 1 つの出力に(src/audio/dual.py)
+    if isinstance(params, DualParams):           # K1: ハプシコードとピアノを 1 つの出力に
         return DualSynth(fs, params)
-    if isinstance(params, UnisonParams):         # PA2: 1 音 3 本の弦 + 駒
+    if isinstance(params, UnisonParams):
         return UnisonSynth(fs, params)
-    if isinstance(params, PianoParams):          # PA1: ピアノの音(ハンマーと弦のやり取り。src/audio/piano.py)
-        return PianoSynth(fs, params)
-    if isinstance(params, PianoTempParams):
-        return PianoTempSynth(fs, params)
     if isinstance(params, WaveguideParams):
         return WaveguideSynth(fs, params)
-    return ToySynth(fs, params)
+    raise TypeError(f"音源のパラメータの型が分からない: {type(params).__name__}")

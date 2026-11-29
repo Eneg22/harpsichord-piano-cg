@@ -48,7 +48,7 @@ def kinds(routed, inst, kind, t0=-1.0, t1=1e9):
 def dual_params():
     from src.audio.piano_preset import load_with_preset
     from src.audio.synths import load_synth_params
-    return DualParams(load_synth_params("waveguide"), load_with_preset(None))
+    return DualParams(load_synth_params(), load_with_preset(None))
 
 
 def peak_db(y) -> float:
@@ -197,7 +197,7 @@ def test_piano_unchanged_from_pa6(dual_params):
     from src.audio.piano_preset import load_with_preset
     from src.physics.piano.gui import piano_synth_params
     assert dual_params.piano == load_with_preset(None)
-    assert piano_synth_params(dict(synth="waveguide", preset=None))[0] == load_with_preset(None)   # GUI の既定
+    assert piano_synth_params(dict(preset=None))[0] == load_with_preset(None)   # GUI の既定
     y, red = K.piano_scale()
     st = K.stats(y, red)
     print(f"piano scale 200 gf: {st['lufs']:.2f} LUFS")
@@ -215,7 +215,7 @@ def test_13_keys_strong_peak_below_minus1_dbfs(dual_params):
     assert peak_db(yh) <= -1.0 + 1e-6
     assert peak_db(yp) <= -1.0 + 1e-6
     # 2 つが重なったとき(和の安全のリミッター)
-    import piano_pa1 as A
+    import piano_play as A
     ev_p = A.chord_events(list(range(13)), 1000.0, pedal=True)
     both = [Routed(HARPSICHORD, e, e.t_sim) for e in ev_h] + [Routed(PIANO, e, e.t_sim) for e in ev_p]
     y = render_offline(both, FS, 2.5, dual_params)

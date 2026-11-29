@@ -1,8 +1,9 @@
-"""PA5: ピアノの音色のプリセット(音色調整ツールのつまみの値)を、PA4 の音のパラメータ(UnisonParams)に当てはめる。
+"""PA5: ピアノの音色のプリセット(音色調整ツールのつまみの値)を、spec の値の音のパラメータ(UnisonParams)に当てはめる。
 
 音色調整ツール(tools/tone_tuner.py --instrument piano)と GUI(--preset)の両方がここを使う(同じ値なら同じ音にするため)。
-つまみはすべて「PA4 の spec(spec/audio/piano.yaml)からの倍率または差」で持つ。既定値(倍率 1・差 0 dB・spec と同じ値)なら
-PA4 の音と同じパラメータになる(spec は書き換えない。人間が決めた値は、あとで spec に反映するかを相談する)。
+つまみはすべて「spec(spec/audio/piano.yaml。PA4 で決めた値)からの倍率または差」で持つ。既定値(倍率 1・差 0 dB・spec と同じ値)なら
+spec の値の音と同じパラメータになる(spec は書き換えない。人間が決めた値は、あとで spec に反映するかを相談する)。
+C2: --preset pa4(PA4 の音色。つまみがすべて既定値)を消した。同じ音は、つまみを既定値に戻して保存したプリセットで出せる。
 
 プリセットの YAML はハプシコード(tools/tone_presets/human_v1.yaml)と同じ形: name / saved / note / params(+ instrument: piano)。
 """
@@ -18,9 +19,8 @@ from .piano_unison import UnisonParams
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 PRESET_DIR = PROJECT_ROOT / "tools" / "tone_presets"
 DEFAULT_PRESET = "piano_human_v1"   # PA6: --preset を指定しないときの音色(人間が音色調整ツールで決めた値)
-PA4_PRESET = "pa4"                  # PA6: --preset pa4 で PA4 の音色(つまみがすべて既定値。ファイルは要らない)
 
-# (名前, 表示, 最小, 最大, 刻み, 既定値)。既定値 = PA4 の音(倍率 1、差 0、p と α と響板は spec の値)
+# (名前, 表示, 最小, 最大, 刻み, 既定値)。既定値 = spec の値の音(倍率 1、差 0、p と α と響板は spec の値)
 KNOBS = [
     ("felt_K_scale", "フェルトの硬さ K ×", 0.25, 4.0, 0.05, 1.0),
     ("felt_p", "フェルトの指数 p", 2.0, 3.5, 0.05, 2.5),
@@ -55,7 +55,7 @@ def ref_compression(base: UnisonParams) -> float:
 
 
 def apply(base: UnisonParams, vals: dict) -> UnisonParams:
-    """つまみの値 vals(足りない名前は既定値)を PA4 のパラメータ base に当てはめる。base は spec から読んだ PA4 の音。"""
+    """つまみの値 vals(足りない名前は既定値)をパラメータ base に当てはめる。base は spec から読んだ音(load_unison_params)。"""
     v = defaults(base)
     v.update({k: float(x) for k, x in vals.items() if k in NAMES})
     p_new = v["felt_p"]
@@ -84,8 +84,6 @@ def preset_path(name_or_path: str) -> Path:
 def check_preset(name_or_path: str) -> str | None:
     """起動の前に確かめる(GUI の --preset)。問題があれば、人間向けの説明の文字列。なければ None。
     なぜ: 音声のプロセスの中で読むと、見つからないときに子プロセスの Traceback だけが出て分かりにくい。"""
-    if name_or_path == PA4_PRESET:
-        return None
     path = preset_path(name_or_path)
     if not path.exists():
         names = sorted(q.stem for q in PRESET_DIR.glob("*.yaml") if _is_piano(q))
@@ -125,17 +123,16 @@ def save_preset(name: str, vals: dict, note: str, force_gf: float, measured: dic
         out["measured"] = measured
     path = directory / f"{name}.yaml"
     path.write_text("# 音色調整ツール(tools/tone_tuner.py --instrument piano)のプリセット。spec ではない"
-                    "(人間が決めてから spec に反映する)。\n# 値は PA4 の spec からの倍率・差(src/audio/piano_preset.py の KNOBS)\n"
+                    "(人間が決めてから spec に反映する)。\n# 値は spec の値からの倍率・差(src/audio/piano_preset.py の KNOBS)\n"
                     + yaml.safe_dump(out, allow_unicode=True, sort_keys=False), encoding="utf-8")
     return path
 
 
 def load_with_preset(name_or_path: str | None = None) -> UnisonParams:
-    """PA6 の既定の音のパラメータ: PA6 の出力(全体の音量 + リミッター)の上に、音色のプリセットを当てはめる。
-    None(--preset を指定しない)なら piano_human_v1(人間が決めた音色)。"pa4" なら PA4 の音色のまま(出力は PA6)。
+    """演奏の既定の音のパラメータ: PA6 の出力(全体の音量 + リミッター)の上に、音色のプリセットを当てはめる。
+    None(--preset を指定しない)なら piano_human_v1(人間が決めた音色)。
     なぜ spec に写さずプリセットとして読むか: 人間が決めた値を 1 か所(プリセットのファイル)にだけ置き、spec は PA4 の
-      測った・合わせ込んだ値のまま残す(写すと 2 か所の値がずれうる。PA4 に戻すのも簡単)。"""
+      測った・合わせ込んだ値のまま残す(写すと 2 か所の値がずれうる)。"""
     from .piano_unison import load_unison_params
     base = load_unison_params(pa6=True)[0]
-    name = name_or_path or DEFAULT_PRESET
-    return base if name == PA4_PRESET else apply(base, load_preset(name))
+    return apply(base, load_preset(name_or_path or DEFAULT_PRESET))

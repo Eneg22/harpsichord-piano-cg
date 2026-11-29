@@ -11,6 +11,8 @@
   7) 音声の出力デバイスがあれば: 実際のコールバック(別のプロセス)で 13 鍵同時・連打: hammer_strike → 音 ≤ 20 ms、
      コールバックの最大 < ブロックの 50 %、アンダーラン 0
 速く回すとき: pytest tests/test_piano_pa2.py -k "not realtime"
+音は spec の値(load_unison_params。演奏の既定の音色 piano_human_v1 を当てはめる前の、録音に合わせ込んだ値)。
+C2: 測定の道具を analysis/piano_pa1.py・piano_pa2.py(削除)から analysis/piano_play.py に移した。守る内容は変えていない。
 """
 from __future__ import annotations
 
@@ -30,8 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "analysis"))
 import piano_decay_fit as F  # noqa: E402
 import piano_pa0 as P  # noqa: E402
-import piano_pa1 as A  # noqa: E402
-import piano_pa2 as Q  # noqa: E402
+import piano_play as A  # noqa: E402
 
 from src.audio.mechanism import MechanismParams  # noqa: E402
 from src.audio.piano_unison import UnisonSynth, load_unison_params, render_offline  # noqa: E402
@@ -84,7 +85,7 @@ def c4_decay():
     """C4 を 14 s 鳴らし(押したまま)、第 1〜6 倍音に 2 段の減衰 + うなりを当てはめる。"""
     OUT.mkdir(parents=True, exist_ok=True)
     pn, _ = load_unison_params()
-    y = render_offline(strike_events(0, V_400GF), FS, Q.DUR_S, pn, mech=False)
+    y = render_offline(strike_events(0, V_400GF), FS, A.DECAY_DUR_S, pn, mech=False)
     path = OUT / "test_C4_decay.wav"
     sf.write(path, y, int(FS), subtype="FLOAT")
     r = P.analyze(path, "C4", keep_tracks=True)
@@ -167,8 +168,8 @@ def test_damper_stops_all_3_strings():
 @pytest.mark.slow
 def test_damper_physics_no_pedal_stops_pedal_rings():
     pn, _ = load_unison_params()
-    d = Q.damper_stop(pn, pedal=False)
-    dp = Q.damper_stop(pn, pedal=True)
+    d = A.damper_stop(pn, pedal=False)
+    dp = A.damper_stop(pn, pedal=True)
     print(d, dp)
     assert d["touch"] and d["t_40db_s"] is not None and d["t_40db_s"] <= 0.5, d
     assert not dp["touch"] and dp["drop_after_0p5s_db"] > -20.0, dp
@@ -179,7 +180,7 @@ def test_chord_1000gf_pedal_peak_below_0dbfs():
     evs = A.chord_events(list(range(13)), 1000.0, pedal=True)
     assert sum(e.kind == K.HAMMER_STRIKE for e in evs) == 13
     assert sum(e.kind == K.DAMPER_LIFT for e in evs) >= 13      # ペダルで 13 鍵のダンパーが上がっている
-    peak = Q.chord_peak(pn, evs) + pn.master_gain_db
+    peak = A.chord_peak(pn, evs) + pn.master_gain_db
     print(f"13 keys 1000 gf pedal: peak {peak:.2f} dBFS (master {pn.master_gain_db} dB)")
     assert peak < 0.0
 
@@ -187,7 +188,7 @@ def test_chord_1000gf_pedal_peak_below_0dbfs():
 @pytest.mark.realtime
 def test_callback_compute_13_keys_offline():
     pn, _ = load_unison_params()
-    cb = Q.callback_time(UnisonSynth, pn)
+    cb = A.callback_time(UnisonSynth, pn)
     print(cb)
     assert cb["max_pct"] < CB_MAX_FRAC * 100, cb
 

@@ -21,13 +21,11 @@ import time
 
 from src.events.types import Event
 
-from .toy_synth import VoiceParams
-from .waveguide import WaveguideParams
 
 STATS_PERIOD_S = 0.1
 
 
-def _child(params: VoiceParams | WaveguideParams, blocksize: int, latency, ev_conn, st_conn) -> None:
+def _child(params, blocksize: int, latency, ev_conn, st_conn) -> None:
     """音声プロセスの本体。"""
     from .stream import AudioOutput  # sounddevice はこのプロセスでだけ開く
 
@@ -64,7 +62,7 @@ def _child(params: VoiceParams | WaveguideParams, blocksize: int, latency, ev_co
 class AudioProcess:
     """メインプロセス側。AudioOutput と同じように post() で渡す。"""
 
-    def __init__(self, params: VoiceParams | WaveguideParams, blocksize: int, latency):
+    def __init__(self, params, blocksize: int, latency):
         ctx = mp.get_context("spawn")  # macOS の既定。fork は GUI・オーディオのライブラリと相性が悪い
         ev_recv, self._ev_send = ctx.Pipe(duplex=False)
         self._st_recv, st_send = ctx.Pipe(duplex=False)
@@ -106,7 +104,7 @@ class AudioProcess:
 class AudioThread:
     """比較用: 同じプロセスのスレッド(H5 の最初の形)。AudioProcess と同じ使い方にそろえる。"""
 
-    def __init__(self, params: VoiceParams | WaveguideParams, blocksize: int, latency):
+    def __init__(self, params, blocksize: int, latency):
         from .stream import AudioOutput
         self.audio = AudioOutput(params, blocksize=blocksize, latency=latency)
         self.audio.start()

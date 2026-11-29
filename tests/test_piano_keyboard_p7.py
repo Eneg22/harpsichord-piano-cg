@@ -7,8 +7,13 @@
   3) ペダルを踏んだまま 13 鍵を押す → 離す: damper_touch 0 回。ペダルを離すと 13 鍵とも 1 回。レールの高さは 13 鍵で同じ
   4) 1 鍵だけ押したとき、隣の鍵の動きが P0 と同じ程度(最大 1e-5 rad 未満)
   5) 打弦の速さ(200 gf)が 13 鍵で同じ(±1 %)、1 鍵の組み立て(P6)とも ±1 %
-  6) 基本周波数(仮の音)が 13 鍵とも平均律 A=440 の ±2 セント
-  6b) 13 鍵を 1000 gf で同時に(ペダルあり)弾いた仮の音のピークが 0 dBFS 未満(全体の音量 spec/audio/piano_temp.yaml の output)
+  6) 基本周波数(既定の音)が 13 鍵とも目標(PA0 で録音から測った第 1 倍音。spec の pitch → f1_table)の ±2 セント
+  6b) 13 鍵を 1000 gf で同時に(ペダルあり)弾いた既定の音のピークが −1 dBFS 以下(PA6 のリミッターの上限)
+  C2: 6・6b・音源の数(smoke)は P7 の仮の音(src/audio/piano_temp.py。削除)で確かめていた。既定の音
+    (src/audio/piano_preset.py の load_with_preset = piano_human_v1)に変えた。変えた中身:
+    6) 目標: 平均律 A=440 → 録音から測った第 1 倍音(仮の音は平均律で作っていた。既定の音は録音に合わせてある)
+    6b) 判定: 0 dBFS 未満(全体の音量を 20 dB 下げて合成し戻す)→ −1 dBFS 以下(既定の音はリミッターを通るので、そのまま合成)
+    smoke: 音源が 13 鍵 × 1 本 → 13 鍵 × 3 本(1 音 3 本の弦)
   7) 物理の 1 ステップ(ヘッドレス、13 鍵を全部同時に押す): 平均 ≤ 600 µs、p99 ≤ 900 µs(3 回の中央値。P0 と同じ測り方)
   8) 実時間 60 秒(13 鍵、ばらばらの打鍵): P7 の 0 で決めた基準(最大の遅れ ≤ 25 ms、遅れたステップ ≤ 0.5 %、最後に遅れが残らない)
 速く回すとき: pytest tests/test_piano_keyboard_p7.py -k "not realtime"
@@ -27,8 +32,11 @@ import pybullet as p
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from src.audio.limiter import LimiterParams  # noqa: E402
 from src.audio.mechanism import MechanismParams  # noqa: E402
-from src.audio.piano_temp import PianoTempSynth, load_piano_temp_params, render_offline  # noqa: E402
+from src.audio.piano_noise import StrikeNoiseParams  # noqa: E402
+from src.audio.piano_preset import load_with_preset  # noqa: E402
+from src.audio.piano_unison import UnisonSynth, render_offline  # noqa: E402
 from src.events.types import Event, EventKind as K  # noqa: E402
 from src.physics.piano.action import build_action  # noqa: E402
 from src.physics.piano.keyboard import PianoKeyboard  # noqa: E402
@@ -188,18 +196,19 @@ def first_partial_hz(y: np.ndarray, t0: float, t1: float, f_guess: float) -> flo
 
 
 def measure_f0_all() -> list[tuple[float, float]]:
-    pt, _ = load_piano_temp_params()
-    pt = replace(pt, mech=MechanismParams())
+    """(目標の第 1 倍音, 測った第 1 倍音) [Hz] を 13 鍵。弦の音だけ(機構音・打弦の雑音・リミッターなし)。"""
+    pt = replace(load_with_preset(None), mech=MechanismParams(), strike_noise=StrikeNoiseParams(), limiter=LimiterParams())
     out = []
     for k in range(pt.wg.n_keys):
         evs = [Event(K.DAMPER_LIFT, 0.0, 0.0, k, k, {}), Event(K.HAMMER_STRIKE, 0.01, 0.0, k, k, dict(velocity=2.2))]
         y = render_offline(evs, FS, 4.0, pt)
-        ft = 440.0 * 2 ** ((60 + k - 69) / 12)
+        ft = pt.f1_table[k]
         out.append((ft, first_partial_hz(y, 0.5, 4.0, ft)))
     return out
 
 
-def test_fundamental_13_keys_equal_temperament():
+def test_fundamental_13_keys_target():
+    """C2: 前の名前は test_fundamental_13_keys_equal_temperament(仮の音を平均律 A=440 と比べていた)。"""
     rows = measure_f0_all()
     assert len(rows) == 13
     cents = [1200 * math.log2(f / ft) for ft, f in rows]
@@ -208,16 +217,16 @@ def test_fundamental_13_keys_equal_temperament():
 
 
 @pytest.mark.smoke
-def test_synth_has_13_strings():
-    pt, _ = load_piano_temp_params()
-    syn = PianoTempSynth(FS, pt)
-    assert syn.n_keys == 13 and len(syn.designs) == 13
+def test_synth_has_13_keys_of_3_strings():
+    """既定の音の音源が 13 鍵 × 3 本の弦(C2: 前の名前は test_synth_has_13_strings。仮の音の 13 鍵 × 1 本を確かめていた)。"""
+    syn = UnisonSynth(FS, load_with_preset(None))
+    assert syn.n_keys == 13 and syn.NS == 3 and len(syn.designs) == 39
 
 
 # ====================================================================== 6b) 和音の音割れ(P7 の仕上げ)
-def test_chord_1000gf_pedal_peak_below_0dbfs():
-    """13 鍵を 1000 gf で同時に押す → 離す(ペダルあり)をオフラインで合成し、ピークが 0 dBFS 未満。
-    出力は render で ±1 に切られるので、全体の音量を 20 dB 下げて合成し、20 dB 足して戻す(全体の倍率は線形)。"""
+def test_chord_1000gf_pedal_peak_below_limiter_ceiling():
+    """13 鍵を 1000 gf で同時に押す → 離す(ペダルあり)を既定の音でオフラインで合成し、ピークが −1 dBFS 以下
+    (PA6 のリミッターの上限)。C2: 前の名前は test_chord_1000gf_pedal_peak_below_0dbfs(仮の音、リミッターなし、0 dBFS 未満)。"""
     kb = PianoKeyboard(share_pose=False)
     try:
         kb.set_pedal(True)
@@ -227,14 +236,16 @@ def test_chord_1000gf_pedal_peak_below_0dbfs():
         evs = [e for e in kb.ev.events if w[0][0] - 0.3 <= e.t_sim < w[0][1]]
     finally:
         kb.close()
-    pt, _ = load_piano_temp_params()
+    pt = load_with_preset(None)
     t0 = min(e.t_sim for e in evs)
     evs = [Event(e.kind, e.t_sim - t0 + 0.05, e.t_wall, e.key_id, e.string_id, e.data) for e in evs]
-    y = render_offline(evs, FS, 2.5, replace(pt, master_gain_db=pt.master_gain_db - 20.0))
-    peak_db = 20 * math.log10(float(np.abs(y).max())) + 20.0
-    print(f"13 keys 1000 gf pedal: peak {peak_db:.2f} dBFS (master {pt.master_gain_db} dB)")
+    so: list = []
+    y = render_offline(evs, FS, 2.5, pt, synth_out=so)
+    peak_db = 20 * math.log10(float(np.abs(y).max()))
+    print(f"13 keys 1000 gf pedal: peak {peak_db:.2f} dBFS (master {pt.master_gain_db:+.1f} dB, "
+          f"limiter −{so[0].limiter.max_reduction_db:.1f} dB)")
     assert sum(e.kind == K.HAMMER_STRIKE for e in evs) == 13
-    assert peak_db < 0.0
+    assert peak_db <= pt.limiter.ceiling_db + 1e-6
 
 
 # ====================================================================== 7) 1 ステップの時間

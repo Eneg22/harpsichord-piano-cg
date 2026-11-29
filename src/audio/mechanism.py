@@ -62,6 +62,19 @@ class MechanismParams:
     sounds: tuple[tuple[str, MechSound], ...] = ()
 
 
+def mech_params_from_spec(mc: dict) -> MechanismParams:
+    """spec の mechanism(SI に変換済み)→ MechanismParams。ピアノの spec/audio/piano.yaml の mechanism を読む。
+    C2: src/audio/piano_temp.py(P6 の仮の音。削除)から移した。中身は変えていない。"""
+    snd = tuple((name, MechSound(level_db=d["level"], speed_dependent=bool(d["speed_dependent"]), contact_s=d["contact"],
+                                 modes_hz=tuple(d["modes"]), T60_s=tuple(d["T60"]), amps_db=tuple(d["amps"]),
+                                 noise_db=d["noise"], noise_lo_hz=d["noise_low"], noise_hi_hz=d["noise_high"],
+                                 noise_decay_s=d["noise_decay"]))
+                for name, d in mc["sounds"].items())
+    return MechanismParams(enabled=bool(mc["enabled"]), ref_speed=mc["ref_speed"], speed_exp=mc["speed_exponent"],
+                           max_gain=mc["max_gain"], key_spread=mc["key_spread"], seed=int(mc["seed"]),
+                           ir_len_s=mc["shape_length"], sounds=snd)
+
+
 def mech_shape(fs: float, s: MechSound, rng: np.random.Generator, spread: float, length_s: float) -> np.ndarray:
     """1 つの音の形(最大値が 10^(level_db/20) になるように)。"""
     n = int(length_s * fs)

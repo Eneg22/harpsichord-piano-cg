@@ -4,7 +4,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from src.audio.mechanism import MechanismSource
+from src.audio.mechanism import MechanismParams, MechanismSource
 from src.audio.soundboard import SoundboardParams
 from src.audio.synths import load_synth_params
 from src.audio.waveguide import WaveguideSynth, load_waveguide_params, render_offline
@@ -28,18 +28,17 @@ def render_events(p, events, dur=0.5):
 
 @pytest.mark.smoke
 def test_defaults():
+    """spec の既定(human_v1)の値と、演奏の既定(load_synth_params)が spec + K1 の出力だけであること。
+    C2: 前は「--synth 8ft / a4 / a5 / a3 で古い版に戻せる」も確かめていた(選択肢を消したので外した)。"""
     p, assumed = load_waveguide_params()
     assert p.mech.enabled and p.four_ft_db == -2.0                     # human_v1: 4' は既定で有効
     assert p.four_ft_beta == 0.405 and p.four_ft_T60_scale == 1.35 and p.beta == 0.15 and p.low_partial_db == -0.5
-    assert load_synth_params("8ft").four_ft_db is None                 # --synth 8ft で 4' を外せる
-    a4 = load_synth_params("a4")                                       # --synth a4 は human_v1 の前の A4 標準
-    assert a4.four_ft_db is None and a4.beta == 0.12 and a4.low_partial_db == 0.0 and len(a4.soundboard.freqs_hz) == 6
-    assert a4.mech.enabled
     assert {n for n, _ in p.mech.sounds} == {"key_bottom", "jack_rail", "key_rest", "pluck_click"}
     assert "mechanism.sounds.key_bottom.level_db" in assumed and "four_foot.level_db" in assumed
-    assert not load_synth_params("a5").mech.enabled                    # --synth a5 で A5 に戻る
-    assert load_synth_params("a5").soundboard.enabled
-    assert not load_synth_params("a3").mech.enabled and not load_synth_params("a3").soundboard.enabled
+    assert p.soundboard.enabled and len(p.soundboard.freqs_hz) == len(p.soundboard.gains_db) > 0
+    g = load_synth_params()                                            # 演奏の既定
+    assert g == load_waveguide_params(k1=True)[0]
+    assert replace(g, master_gain_db=0.0, limiter=p.limiter) == p        # 違いは K1 の出力(全体の音量 + リミッター)だけ
 
 
 def test_contact_sound_scales_with_speed():
@@ -81,12 +80,16 @@ def test_mechanism_ends_and_frees_voices():
 
 def test_four_foot_adds_octave_without_changing_8ft():
     """4' の分(4' あり − なし。8' は同じ計算なので差がちょうど 4' の出力)の基音は 8' の 1 オクターブ上で、
-    8' の基音の帯域には何も足さない。T60 も短くならない(C6 の設計の破綻の再発防止。four_foot.loss_fir_half_order)。"""
-    base = load_synth_params("a5")
+    8' の基音の帯域には何も足さない。T60 も短くならない(C6 の設計の破綻の再発防止。four_foot.loss_fir_half_order)。
+    C2: 前は A5 の音(--synth a5: human_v1 の前の 4' の値、機構音なし)に 4' を −6 dB で足して比べていた。
+      今は既定の音(human_v1 の 4': −2 dB、弾く位置・T60 の倍率も既定)から、機構音だけを外して比べる(守る内容は同じ)。"""
+    on = replace(load_waveguide_params()[0], mech=MechanismParams())
+    assert on.four_ft_db is not None
+    base = replace(on, four_ft_db=None)
     evs = [ev(EventKind.DAMPER_LIFT, 0.03), ev(EventKind.PLUCK, 0.05)]
     for k in (0, 12):
         y8 = render_offline([replace(e, key_id=k) for e in evs], FS, 2.0, base).astype(float)
-        y84 = render_offline([replace(e, key_id=k) for e in evs], FS, 2.0, replace(base, four_ft_db=-6.0)).astype(float)
+        y84 = render_offline([replace(e, key_id=k) for e in evs], FS, 2.0, on).astype(float)
         d = (y84 - y8)[int(0.3 * FS):]
         n = 1 << 20
         X = np.abs(np.fft.rfft(d * np.hanning(len(d)), n))

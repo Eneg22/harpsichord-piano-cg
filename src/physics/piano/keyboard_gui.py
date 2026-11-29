@@ -1,9 +1,9 @@
-"""P7 GUI: ピアノ 13 鍵(C4〜C5)を PC キーボードで弾く。音は PA4(1 音 3 本の弦 + 響板 + 打弦の雑音、spec/audio/piano.yaml)。
---synth pa3 で PA3 の音(打弦の雑音なし)、--synth pa2 で PA2 の音(響板なし)、--synth pa1 で PA1 の音(1 音 1 弦)、--synth piano_temp で P7 の仮の音。
+"""P7 GUI: ピアノ 13 鍵(C4〜C5)を PC キーボードで弾く。音は演奏の既定(1 音 3 本の弦 + 響板 + 打弦の雑音 + 機構音
+spec/audio/piano.yaml に、人間が決めた音色 piano_human_v1 を当てはめたもの。--preset で別のプリセット)。
 
 実行:  .venv/bin/python -m src.physics.keyboard_gui --instrument piano [--single-process] [--seconds N] [--speed 1.0]
                                                    [--view front|side] [--auto scale|chord|gliss] [--mute] [--log-keys]
-  既定は描画・物理・音声を別のプロセスにする(ハプシコードの keyboard_split、P6 の gui.py と同じ構成)。
+  既定は描画・物理・音声を別のプロセスにする(ハプシコードの keyboard_split と同じ構成)。
   --single-process  比較用: 1 つのプロセスで GUI 接続の物理を進める
   --view      front(既定)= 手前の上から鍵盤全体 / side = 横から(アクションの動き。C4 が手前)
   --auto      キーの代わりに決まった弾き方(ハプシコードの keyboard_gui.auto_down と同じ: scale / chord / gliss)
@@ -13,8 +13,7 @@
   鳴っている音の数・アンダーラン・1 ステップの計算時間・遅れ)。
 終了時: tests/output/p7/gui_summary.txt(鍵ごとの押した回数とイベントの数、計算時間、音声、遅れの内訳)、gui_events.csv。
 
-1 鍵の GUI(P6、src/physics/piano/gui.py)の部品(押す力の段、状態の行、音声の起動、関節の写し方)を使う。1 鍵の GUI そのものは残す
-(テストと比較用。--instrument piano の入口だけを 13 鍵にした)。
+共通の部品(押す力の段、状態の行、音声の起動)は src/physics/piano/gui.py。C2 で 1 鍵の GUI(P6、PIANO_KEYS=1)を消した。
 """
 from __future__ import annotations
 
@@ -178,7 +177,7 @@ class KeyboardSession:
         return L
 
     def audio_report(self, final: dict | None) -> list[str]:
-        """音声の途切れと、押す → 音 の遅れ(P6 の gui.audio_report と同じ考え方。押した時刻は同じ鍵の直前の押下)。"""
+        """音声の途切れと、押す → 音 の遅れ(押した時刻は同じ鍵の直前の押下)。"""
         if not final:
             return ["audio: off (--mute)" if self.audio is None else "audio: no final stats"]
         st = final.get("stats") or {}
@@ -215,7 +214,7 @@ def banner(force_gf: float, mode: str) -> str:
 
 # ====================================================================== 3 プロセス(物理の子プロセス)
 def physics_main(cfg: dict, pose_shared, in_conn, st_conn) -> None:
-    """物理のプロセス(spawn)。P6 の gui.physics_main と同じ流れで、鍵を 13 本にした。"""
+    """物理のプロセス(spawn)。P6 の 1 鍵の GUI(C2 で削除)と同じ流れで、鍵を 13 本にした。"""
     signal.signal(signal.SIGINT, signal.SIG_IGN)   # 止めるのは描画からの合図だけ(P6 と同じ理由)
     audio = start_audio(cfg)
     # 見た目だけの部品は作らない(P0)。姿勢は描画から渡された共有メモリに書く(rack.step が 2 ms ごとに書く)

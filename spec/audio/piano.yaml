@@ -1,10 +1,10 @@
 # PA4: ピアノの音(13 鍵 C4〜C5、1 音 3 本の弦 + 響板 + 打弦の雑音 + 機構音)。src/audio/piano_unison.py が読む。
 # PA4 で足したもの: strike_noise(打弦の雑音)、mechanism(鍵の底・鍵の戻りの音。響板を通す)、output.master_gain_db の決め直し。
-# PA3 の音は --synth pa3(strike_noise を外し、機構音は P6 の仮の音 spec/audio/piano_temp.yaml を響板の後に足し、
-# output.pa3_master_gain_db を使う。load_unison_params(pa3=True))。
-# PA3 で足したもの: soundboard(響板と胴)。PA2 の音は --synth pa2
-# (さらに soundboard を外し、output.pa2_master_gain_db を使う。load_unison_params(pa2=True))。
-# PA1 の値(1 音 1 弦)は spec/audio/piano_pa1.yaml に写して残した(src/audio/piano.py、--synth pa1)。仮の音は spec/audio/piano_temp.yaml。
+# PA3 で足したもの: soundboard(響板と胴)。
+# C2 で古い版の選択肢(--synth pa1・pa2・pa3・piano_temp)と、そのためだけの値(output.pa2_master_gain_db・pa3_master_gain_db)、
+# spec/audio/piano_pa1.yaml(PA1 の値)・spec/audio/piano_temp.yaml(P6 の仮の音)を消した(Git の履歴に残る)。
+# 演奏の既定の音 = この spec + PA6 の出力(output.pa6_master_gain_db + limiter)+ 人間の決めた音色 tools/tone_presets/piano_human_v1.yaml
+# (src/audio/piano_preset.py の load_with_preset)。
 #
 # PA1 からの変更:
 #   1) 1 音 3 本の弦。3 本をわずかにずらして調律する(unison.detune_cents)。
@@ -23,16 +23,6 @@ output:
     value: -25.7
     assumed: true   # PA4 の全体の音量。13 鍵を 1000 gf・ペダルありで同時に弾いたピーク(0 dB で +22.7 dBFS、analysis/piano_pa4.py〔C1 で削除。Git の履歴に残る〕)
                     # → −3 dBFS 前後にするため −25.7 dB(→ 約 −3.0 dBFS)。打弦の雑音と響板を通した機構音で PA3(+22.6)より 0.2 dB 大きい
-  pa3_master_gain_db:
-    value: -25.5
-    assumed: true   # PA3 の全体の音量(--synth pa3 で使う)。13 鍵を 1000 gf・ペダルありで同時に弾いたピーク(0 dB で +22.6 dBFS、
-                    # analysis/piano_pa3.py〔C1 で削除。Git の履歴に残る〕)→ −3 dBFS 前後にするため −25.5 dB(→ 約 −2.9 dBFS)。響板で PA2(+21.4)より
-                    # 1.2 dB 大きい(250 Hz〜1 kHz の持ち上げ。ピークは低い倍音で決まる)
-  pa2_master_gain_db:
-    value: -24.5
-    assumed: true   # PA2 の全体の音量(--synth pa2 = 響板なしで使う)。13 鍵を 1000 gf・ペダルありで同時に弾いたピーク(0 dB で +21.4 dBFS、analysis/piano_pa2.py)
-                    # → −3 dBFS 前後にするため −24.4 dB → 切りのよい −24.5 dB(→ 約 −3.1 dBFS)。PA1 は −15 dB
-                    # (3 本の和で +9.5 dB 大きくなった分)
   pa6_master_gain_db:
     value: -5.2
     assumed: true   # PA6 の全体の音量(既定の音 = piano_human_v1 + リミッター。load_unison_params(pa6=True))。
@@ -41,7 +31,7 @@ output:
                     # 指示の −14 LUFS(+5.5 dB)では C4・1000 gf の単音でもリミッターが 10.7 dB 下げ、強弱の差が縮んだので、
                     # 人間の判断で「強弱を優先」にした: 単音 1000 gf のピークが上限にほぼ届く大きさ(下げる量 0.01 dB)。和音はリミッターで抑える
   limiter:
-    # PA6: 出力の最後のピークリミッター(src/audio/limiter.py)。PA4 までの音(pa6 でない読み込み)には入らない
+    # PA6: 出力の最後のピークリミッター(src/audio/limiter.py)。pa6 でない読み込み(spec の値の測定用)には入らない
     ceiling_db:
       value: -1.0
       assumed: false  # 指示の値(−1 dBFS)
@@ -191,7 +181,7 @@ pitch:
     value: [2.15, 2.03, 1.88, 1.73, 1.60]
     assumed: false  # 駒のばね(虚部)で 3 本そろった振動の周波数が下がる分の補正 [セント](測った 5 音、ほかは線形補間)。
                     # 補正 0 で合成した第 1 倍音(PA0 と同じ測り方、200 gf の速さ 1.364 m/s)と目標の差から決め、駒の値を鍵ごとにした
-                    # あと(bridge の pitch_exp)にもう一度測って直した(analysis/piano_pa2.py の pa2_summary.txt)
+                    # あと(bridge の pitch_exp)にもう一度測って直した(analysis/piano_pa2.py〔C2 で削除。Git の履歴に残る〕 の pa2_summary.txt)
                     # (簡易モデルの見積もり: 3 本そろった振動が −N·2Z·Im(Y)·f1/(2π) ≈ −1.2 セント。測る区間 0.05〜3 s は
                     # はじめの段が強いので、ほぼこの振動の周波数を測る)
 
@@ -282,8 +272,8 @@ strike_noise:
     assumed: false    # 形の長さ(いちばん長い 125 Hz 帯の T60 0.1 s より長く。末尾の −80 dB 以下は切る)
 
 mechanism:
-  # PA4: 鍵の底(key_bottom、「トン」)と鍵の戻り(key_rest)の音。P6 の仮の音(spec/audio/piano_temp.yaml、ハプシコードの A4 の
-  # 仕組み src/audio/mechanism.py)の形をそのまま写し、大きさだけ決め直して、響板に通す(through_board)。
+  # PA4: 鍵の底(key_bottom、「トン」)と鍵の戻り(key_rest)の音。P6 の仮の音(spec/audio/piano_temp.yaml〔C2 で削除。Git の履歴に残る〕、
+  # ハプシコードの A4 の仕組み src/audio/mechanism.py)の形をそのまま写し、大きさだけ決め直して、響板に通す(through_board)。
   # 大きさの決め方: 打弦直後 20 ms の雑音(上の strike_noise)は、鍵の底の音と合わせて目標になるようにした。P6 の −10 dB のままでは、
   #   C4・400 gf で 125〜250 Hz 帯が目標の形より 10 dB 強かった(鍵の底は打弦の 約 5 ms 後で、20 ms の窓に入る)。
   #   −12 dB で、C4・400 gf の 20 ms の残りのうち鍵の底の音は 約 1/8(弦 + 鍵の底だけで比 −20.4 dB、打弦の雑音を足して −11.6 dB)。

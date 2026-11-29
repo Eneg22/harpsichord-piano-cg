@@ -1,13 +1,13 @@
 """PA5: 音色調整ツールのピアノ版。tools/tone_tuner.py --instrument piano から呼ぶ(ハプシコードの画面・操作と同じ使い方)。
 
 実行:  .venv/bin/python tools/tone_tuner.py --instrument piano [--note C4|D#4|F#4|A4|C5] [--force 200] [--preset 名前]
-操作:  つまみを動かす → 「合成 ▶」(またはスペースキー)で合成して鳴らす。「PA4 ▶」(または b キー)で、同じ音・同じ強さの
-       PA4 の既定の音(つまみがすべて既定値)を鳴らす(聞き比べ)。左下で音と押す力を選ぶ。
-       プリセットの保存・読み込み(名前の欄 + ボタン)、「既定値に戻す」(PA4 の値)。
-       右上のグラフは発音後 0.03〜0.33 s の倍音の強さ(赤 = つまみの音、灰 = PA4)。右下は大きさと明るさの数値。
+操作:  つまみを動かす → 「合成 ▶」(またはスペースキー)で合成して鳴らす。左下で音と押す力を選ぶ。
+       プリセットの保存・読み込み(名前の欄 + ボタン)、「既定値に戻す」(spec の値。つまみがすべて既定値)。
+       右上のグラフは発音後 0.03〜0.33 s の倍音の強さ(つまみの音)。右下は大きさと明るさの数値。
+       C2: 「PA4 ▶」(b キー。PA4 の既定の音との聞き比べ)を消した。比べたいときは、つまみを既定値に戻して保存したプリセットを読む。
        録音は鳴らさない(録音は測定専用。CLAUDE.md)。
 
-何を合成するか: PA4 の音(src/audio/piano_unison.py、spec/audio/piano.yaml)の 13 鍵の音源をそのまま作り、選んだ 1 鍵だけ打つ
+何を合成するか: spec の値の音(src/audio/piano_unison.py、spec/audio/piano.yaml)の 13 鍵の音源をそのまま作り、選んだ 1 鍵だけ打つ
   (13 鍵のまま作るのは、雑音・機構音の種と鍵ごとの値が GUI と同じになるようにするため)。つまみの当てはめ方は
   src/audio/piano_preset.py(GUI の --preset と同じ関数)。値を変えたら、次に「合成 ▶」を押したときに作り直す。
   イベント: tools/piano_strike_table.yaml(物理で C4 を押す力ごとに測った damper_lift / hammer_strike / key_bottom の
@@ -149,7 +149,7 @@ def _work(params: UnisonParams, key: int, row: dict, sr: int) -> tuple[np.ndarra
 
 class PianoTuner:
     def __init__(self, note: str, force: int, preset: str | None):
-        # PA4 の音色 + PA6 の出力(全体の音量 + リミッター。GUI と同じ)。書き換えない。「全体の音量」のつまみはこの上からの差
+        # spec の値の音色 + PA6 の出力(全体の音量 + リミッター。GUI と同じ)。書き換えない。「全体の音量」のつまみはこの上からの差
         self.base = load_unison_params(pa6=True)[0]
         self.sr = int(sd.query_devices(kind="output")["default_samplerate"])   # デバイスの既定のレート(CLAUDE.md)
         self.table = load_table()
@@ -158,7 +158,6 @@ class PianoTuner:
         self.note, self.force = note, force
         self.vals = PP.defaults(self.base)
         self.cur = None          # (音, 強さ, 値) → (鳴らす音, 測った値)
-        self.ref_cache: dict[tuple, tuple] = {}
         self.job = None          # 計算のプロセスで動いている計算(1 つだけ)
         # 計算のプロセス(spawn: macOS の既定。画面のプロセスの状態を引き継がない)
         self.pool = ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"))
@@ -170,7 +169,7 @@ class PianoTuner:
         self.timer.add_callback(self._poll)
         self.timer.start()
         self.fig.canvas.mpl_connect("close_event", lambda _: self.close())
-        self.redraw()            # PA4 の音は別のスレッドで作る(窓はすぐ出る)
+        self.redraw()
 
     # ---- 画面の組み立て(ハプシコードのツールと同じ並び)
     def _build(self):
@@ -199,16 +198,14 @@ class PianoTuner:
         self.fig.text(0.02, 0.56, "押す力", fontsize=9)
         self.b_syn = Button(self.fig.add_axes([0.12, 0.30, 0.09, 0.05]), "合成 ▶ (space)")
         self.b_syn.on_clicked(lambda _: self.play_synth())
-        self.b_ref = Button(self.fig.add_axes([0.22, 0.30, 0.09, 0.05]), "PA4 ▶ (b)")
-        self.b_ref.on_clicked(lambda _: self.play_pa4())
-        self.b_stop = Button(self.fig.add_axes([0.32, 0.30, 0.07, 0.05]), "止める")
+        self.b_stop = Button(self.fig.add_axes([0.22, 0.30, 0.07, 0.05]), "止める")
         self.b_stop.on_clicked(lambda _: sd.stop())
         self.tb = TextBox(self.fig.add_axes([0.16, 0.10, 0.15, 0.04]), "プリセット名 ", initial="my_piano")
         self.b_save = Button(self.fig.add_axes([0.32, 0.10, 0.07, 0.04]), "保存")
         self.b_save.on_clicked(lambda _: self.save_preset(self.tb.text.strip()))
         self.b_load = Button(self.fig.add_axes([0.32, 0.055, 0.07, 0.04]), "読み込み")
         self.b_load.on_clicked(lambda _: self.load_preset(self.tb.text.strip()))
-        self.b_reset = Button(self.fig.add_axes([0.16, 0.055, 0.15, 0.04]), "既定値に戻す(PA4)")
+        self.b_reset = Button(self.fig.add_axes([0.16, 0.055, 0.15, 0.04]), "既定値に戻す(spec)")
         self.b_reset.on_clicked(lambda _: self.apply(PP.defaults(self.base)))
         self.ax = self.fig.add_axes([0.48, 0.47, 0.5, 0.47])
         self.tax = self.fig.add_axes([0.48, 0.02, 0.5, 0.36])
@@ -219,8 +216,6 @@ class PianoTuner:
     def _key(self, ev):
         if ev.key == " ":
             self.play_synth()
-        elif ev.key == "b":
-            self.play_pa4()
 
     def _set(self, k, v):
         self.vals[k] = float(v)
@@ -240,7 +235,7 @@ class PianoTuner:
         self.vals.update(vals)
 
     # ---- 合成(値・音・強さが同じなら作り直さない)
-    # なぜ別のプロセスか: T60・調律のずれ・打点を変えると弦の設計に 約 2.4 s、起動時の PA4 にも 約 3 s かかる。
+    # なぜ別のプロセスか: T60・調律のずれ・打点を変えると弦の設計に 約 2.4 s、起動して最初の合成にも 約 3 s かかる。
     #   画面のスレッドで計算すると、その間は窓が反応しない(固まって見える)。別のスレッドでも、GIL の取り合いで
     #   画面の描き直し(0.06 s)が 約 2.5 s に延びた(試した)。そこで計算は別のプロセス(1 つ、起動したまま使い続ける。
     #   弦の設計のキャッシュはそのプロセスの中に残る)で行い、画面の更新と音を鳴らすのは画面のプロセスのタイマーで行う。
@@ -249,7 +244,7 @@ class PianoTuner:
         return (self.note, self.force, tuple(sorted(self.vals.items())))
 
     def _start(self, what: str, sig: tuple, params: UnisonParams | None, then=None) -> None:
-        """what = "syn"(つまみの音)/ "pa4"。終わったら then()(音を鳴らす)を画面のプロセスで呼ぶ。"""
+        """what = "syn"(つまみの音)。終わったら then()(音を鳴らす)を画面のプロセスで呼ぶ。"""
         if self.job is not None:
             if self.job["what"] == what and self.job["sig"] == sig:
                 self.job["then"] = then or self.job["then"]     # 同じ計算: 終わったら鳴らす
@@ -260,7 +255,7 @@ class PianoTuner:
         job = dict(what=what, sig=sig, then=then, t=time.perf_counter(),
                    future=self.pool.submit(_work, p, NOTES[sig[0]], self.table[sig[1]], self.sr))
         self.job = job
-        self.status.set_text(f"{sig[0]} {sig[1]} gf: {'PA4 の音' if what == 'pa4' else '合成'}を作っています…")
+        self.status.set_text(f"{sig[0]} {sig[1]} gf: 合成を作っています…")
         self.fig.canvas.draw_idle()
 
     def _poll(self):
@@ -277,13 +272,9 @@ class PianoTuner:
             self.fig.canvas.draw_idle()
             self._start_pending()
             return
-        if job["what"] == "pa4":
-            self.ref_cache[job["sig"][:2]] = job["result"]
-        else:
-            self.cur = (job["sig"], *job["result"])
-        self.status.set_text(f"{job['sig'][0]} {job['sig'][1]} gf: "
-                             f"{'PA4' if job['what'] == 'pa4' else '合成'} {time.perf_counter() - job['t']:.2f} s")
-        self.redraw()                 # まだ PA4 がない音・強さなら、ここで次の計算を始める
+        self.cur = (job["sig"], *job["result"])
+        self.status.set_text(f"{job['sig'][0]} {job['sig'][1]} gf: 合成 {time.perf_counter() - job['t']:.2f} s")
+        self.redraw()
         if job["then"] is not None:
             job["then"](job["result"][0])
         self._start_pending()
@@ -309,46 +300,34 @@ class PianoTuner:
         else:
             self._start("syn", sig, None, then=self._play)
 
-    def play_pa4(self):
-        sig = (self.note, self.force)
-        if sig in self.ref_cache:
-            self._play(self.ref_cache[sig][0])
-        else:
-            self._start("pa4", self._sig(), self.base, then=self._play)
-
     # ---- 表示
     def redraw(self):
-        pa4 = self.ref_cache.get((self.note, self.force))
-        if pa4 is None and self.job is None:
-            self._start("pa4", self._sig(), self.base)       # 比べる PA4 の音を先に作っておく
-        rm = pa4[1] if pa4 is not None else None
         sig = self._sig()
         sm = self.cur[2] if self.cur is not None and self.cur[0][:2] == sig[:2] else None
         ax = self.ax
         ax.clear()
-        for m, col, lab in ((rm, "0.55", "PA4"), (sm, "C3", "つまみの音")):
-            if m is not None:
-                ax.plot(m["n"], m["L"], "o-", color=col, lw=1, ms=4, label=lab)
+        if sm is not None:
+            ax.plot(sm["n"], sm["L"], "o-", color="C3", lw=1, ms=4, label="つまみの音")
         ax.set_xlabel("倍音の番号 n")
         ax.set_ylabel("dBFS(倍音ごとのパワー)")
         ax.set_title(f"{self.note} {self.force} gf(打弦 {self.table[self.force]['velocity_m_s']:.2f} m/s): "
                      f"発音後 {WIN[0]}〜{WIN[1]} s の倍音の強さ")
         ax.grid(alpha=.3)
-        if rm is not None or sm is not None:
+        if sm is not None:
             ax.legend(loc="upper right")
-            top = max(m["L"].max() for m in (rm, sm) if m is not None)
+            top = sm["L"].max()
             ax.set_ylim(top - 70, top + 5)
 
         def f(m, k, fmt):
             return "—" if m is None else format(m[k], fmt)
-        rows = [["明るさ 0.1 s [Hz]", f(sm, "cent", ".0f"), f(rm, "cent", ".0f"), "スペクトルの重心(振幅で重み。PA0 と同じ)"],
-                ["はじめの 1 s の RMS [dBFS]", f(sm, "rms_db", ".1f"), f(rm, "rms_db", ".1f"), "大きさ(大きさはそろえずに鳴らす)"],
-                ["ピーク [dBFS]", f(sm, "peak_db", ".1f"), f(rm, "peak_db", ".1f"), "0 dBFS を超えると切れる"]]
+        rows = [["明るさ 0.1 s [Hz]", f(sm, "cent", ".0f"), "スペクトルの重心(振幅で重み。PA0 と同じ)"],
+                ["はじめの 1 s の RMS [dBFS]", f(sm, "rms_db", ".1f"), "大きさ(大きさはそろえずに鳴らす)"],
+                ["ピーク [dBFS]", f(sm, "peak_db", ".1f"), "0 dBFS を超えると切れる"]]
         ax = self.tax
         ax.clear()
         ax.axis("off")
-        t1 = ax.table(cellText=rows, colLabels=["", "つまみ", "PA4", ""], cellLoc="left", loc="upper left",
-                      colWidths=[0.26, 0.1, 0.1, 0.54], bbox=[0, 0.55, 1, 0.45])
+        t1 = ax.table(cellText=rows, colLabels=["", "つまみ", ""], cellLoc="left", loc="upper left",
+                      colWidths=[0.26, 0.1, 0.64], bbox=[0, 0.55, 1, 0.45])
         t1.auto_set_font_size(False)
         t1.set_fontsize(9)
         for c in t1.get_celld().values():

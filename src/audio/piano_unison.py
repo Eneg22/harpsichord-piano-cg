@@ -1,10 +1,47 @@
-"""PA2: ピアノの音(13 鍵 C4〜C5、1 音 3 本の弦 + 駒)。仕様: spec/audio/piano.yaml。PA1(1 音 1 弦)は src/audio/piano.py。
-PA3 で響板(render の最後に 13 鍵の和を通す)、PA4 で打弦の雑音(src/audio/piano_noise.py)と響板を通る機構音を足した
-(どちらも board_sources から響板の入口に入る)。
+"""ピアノの音(13 鍵 C4〜C5、1 音 3 本の弦 + 駒 + 響板 + 打弦の雑音 + 機構音)。仕様: spec/audio/piano.yaml。
+段階: PA1(1 音 1 弦のハンマーと弦)→ PA2(1 音 3 本の弦 + 駒)→ PA3(響板)→ PA4(打弦の雑音 src/audio/piano_noise.py と
+響板を通る機構音。どちらも board_sources から響板の入口に入る)。演奏の既定の音色は、この上に src/audio/piano_preset.py が
+人間の決めた値(piano_human_v1)を当てはめる。
+C2: PA1 の音源(src/audio/piano.py)を消し、ここで使う PianoWGParams・NEWTON_ITERS と、1 本の弦のループの説明をここへ移した
+(PA1 の音源・PA2〜PA3 の音・P6 の仮の音 src/audio/piano_temp.py は Git の履歴に残る)。
+
+1 本の弦(PA1 から移した説明。ループ・ハンマーの力の入れ方・解き方は PA1 と同じ):
+  弦のループ(1 周 = 弦を往復する時間 P = fs/f1 サンプル)。ループの信号は弦の変位の波 [m]:
+      書き込み(pos 0)= 打点(アグラフへ向かう波)── M = α·P サンプル(遅延だけ)── pos M = 打点(駒へ向かう波)
+        ── 遅延線の残り ── 損失 FIR・分散・Thiran・ダンパー(まとめて駒の側に置く)──> pos 0 に戻る
+    アグラフ(pos M/2)と駒での反射(変位の波の符号が −1)は、往復で 2 回なのでループでは省いている。そのため
+    pos 0〜M/2 はそのままアグラフへ向かう波、pos M/2〜P は「−1 倍した」駒へ向かう波(と、駒からの戻り)を表す。
+    打点での弦の変位 y_H = (打点に入ってくる 2 つの波の和) + C(n)(下の説明)。
+    損失と分散を駒の側にまとめるのは導波管の標準の近似(打点からアグラフまでの短い区間は遅延だけ)。そのため M < 遅延線の整数部 が必要。
+
+  ハンマーの力 F を弦に入れる: 打点から両側へ速度の波 F/(2Z) が出る(Z = √(T·μ) は弦の特性インピーダンス)。
+    変位の波では、その積分 C(n) = Σ F·dt/(2Z) が両側の波に足される: s[0] += C(n)、駒へ向かう波 += C(n) → ループでは s[M] −= C(n)。
+    (サンプルごとに、pos 0 に来た値に +C、pos M に来た値に −C を足す。やり取りが終わると C は一定。一定の C が pos 0〜M に
+     残っている間は足し続け、終わってから pos 0〜M−1 の値から C を引いて C = 0 にする = 以後は何も足さない場合と同じ)
+
+  やり取りの解き方(遅れのないループ): 同じサンプルの中で F が y_H を変え、y_H が F を変える。
+    ハンマー: v(n) = v(n−1) − dt·F(n)/M_H、η(n) = η(n−1) + dt·v(n)(半陰的オイラー)
+    弦:       y_H(n) = y⁻_in + y⁺_in + C(n) = Y0(n) + dt/(2Z)·F(n)
+              (入ってくる波: 駒の側から戻った y(pos 0、C を足す前)と、アグラフで反射した −s[M](C を引く前)。
+               出ていく波は y_out = y_in + C なので、打点の変位 = 片方の出ていく波 + もう片方の入ってくる波。
+               「出ていく波 2 つの和」にすると C を 2 回数え、弦が 2 倍柔らかく見える(最初の試作の誤り。力が約半分になった))
+    → 圧縮 δ = η − y_H = a − b·F、a = η(n−1) + dt·v(n−1) − Y0(n)、b = dt²/M_H + dt/(2Z)
+    → F = K·δ^p を代入して、δ の 1 変数の式 g(δ) = δ + b·K·δ^p − a = 0(a > 0 のときだけ。a ≤ 0 なら離れていて F = 0)。
+    g は δ > 0 で単調増加・下に凸(p > 1)なので根は 1 つ。上の端 min(a, (a/(bK))^(1/p))(どちらも g ≥ 0)から
+    ニュートン法を始めると、根へ単調に近づく(行き過ぎない)。数回で 1e-12 の精度。
+    なぜこの解き方か: 1 サンプル遅らせる方法(Chaigne & Askenfelt Part I の式 (17)〜(20) と同じ考え方)は、フェルトの硬さ K·δ^(p−1)
+    が大きい強打で、1 サンプルの間に力が行き過ぎて振動しうる(陽的なばねの k·dt²/m の条件と同じ種類)。ニュートン法で同じサンプルの中を
+    解けば、F と y_H の関係は毎サンプル厳密に満たされ(陰的)、強打でも安定(報告の「安定性」)。計算は 1 サンプルに数回の pow だけ。
+  やり取りの終わり: ハンマーが弦から離れ(F = 0)、かつ離れていく向き(v < 0)に動いてから watch_periods 周期たったら終える
+    (その間に弦が戻ってきて再び当たれば、続けて扱う = 多重の接触)。打弦から max_contact_s たったら必ず終える(安全網)。
+  鳴っている弦を打つとき: 弦はリセットしない。ハンマーは打点の今の変位 y_H の位置から初速 v で始める(動いている弦に当たる)。
+
+  出力: pos M の値(打点から駒へ向かう波。ループは駒の側で遅延と損失だけなので、駒に届く波と同じ形で少し早い)の差分 = 速度の波。
+    駒に掛かる力 ∝ Z × 速度の波 なので、出力 = string_out × Z × fs × 差分。強さによる大きさの違いは、そのまま出る(倍率を変えない)。
 
 PA1 からの変更は 3 つ: (1) 1 音 3 本の弦(わずかに調律をずらす)、(2) 3 本が駒(ブリッジ)の共通の端でつながる、
 (3) ハンマーが 3 本に同時に当たる。弦 1 本のループ(遅延線・損失 FIR・分散・Thiran・ダンパー・打点)は PA1 と同じ
-(src/audio/piano.py の冒頭の説明)。損失 FIR は「弦そのものの損失」だけにし、駒を通して失われる分は (2) が受け持つ。
+(上の「1 本の弦」)。損失 FIR は「弦そのものの損失」だけにし、駒を通して失われる分は (2) が受け持つ。
 
 (2) 駒(Weinreich 1977 の考え方。式は spec/audio/piano.yaml の bridge):
   駒の動きやすさ Y(ω) = G + iω/K_b。弦 j の駒へ向かう波 y⁺_j、駒の変位 y_b、戻る波 y⁻_j = y_b − y⁺_j(速度の式を時間で積分した形。
@@ -25,7 +62,7 @@ PA1 からの変更は 3 つ: (1) 1 音 3 本の弦(わずかに調律をずら�
     弦 j:     y_Hj(n) = Y0_j(n) + dt/(2Z)·F_j(n)                           (PA1 と同じ。Y0_j = 入ってくる 2 つの波 + 今までの C_j)
   同じサンプルの中で解く(PA1 と同じく陰的): η を未知数にすると、
     h(η) = η − η_pred + (dt²/M_H)·Σ F_j(η) = 0、η_pred = η(n−1) + dt·v(n−1)
-    F_j(η) は「δ + (dt/2Z)·K·δ^p = η − Y0_j − gap_j」の根 δ から(PA1 の _solve_delta をそのまま使う)。
+    F_j(η) は「δ + (dt/2Z)·K·δ^p = η − Y0_j − gap_j」の根 δ から(上の「1 本の弦」と同じ解き方。_solve_delta3)。
     F_j(η) は η について増加・下に凸 → h も増加・下に凸。h'(η) = 1 + (dt²/M_H)·Σ dF_j/dη、dF_j/dη = Kpδ^(p−1) / (1 + (dt/2Z)·Kpδ^(p−1))。
     増加・下に凸の関数のニュートン法は、根の左から始めても 1 歩目で根の右に出て、そのあとは単調に近づく(行き過ぎない)。
     そこで「前のサンプルの力で動いた位置 η_pred − (dt²/M_H)·F(n−1)」から始め、内側の δ_j も前のサンプルの根から始める
@@ -43,11 +80,11 @@ PA1 からの変更は 3 つ: (1) 1 音 3 本の弦(わずかに調律をずら�
   ダンパーが上がっていても −140 dB(silent_undamped_rel)を下回れば止める。止めた弦の状態は消さない(打ち直したら、そのまま続きから
   計算する → 切れ目・ぷつっという音が出ない)。損失 FIR の次数は PA1 の 32 → 8(spec の decay)。
 
-PA3: 響板と胴(spec/audio/piano.yaml の soundboard。--synth pa2 で外せる)。13 鍵の弦の出力の和(駒の力の和)を 1 本の
+PA3: 響板と胴(spec/audio/piano.yaml の soundboard)。13 鍵の弦の出力の和(駒の力の和)を 1 本の
   フィルタ(ハプシコード A5 と同じ src/audio/soundboard.py のピーキング形 2 次 IIR の縦続)に通す。弦の側には戻さない
   (駒の動き = PA2 の減衰とうなりはそのまま)。値の決め方は analysis/piano_pa3.py〔C1 で削除。Git の履歴に残る〕。
-  入口: board_sources に入れた音源は、弦の出力と同じバッファに足してから響板に通す(PA4 の機構音・打弦の雑音のための入口)。
-  body_sources(今は P6 の仮の機構音)は、PA2 と同じく響板を通さずに足す(PA4 で入れ替える)。
+  入口: board_sources に入れた音源は、弦の出力と同じバッファに足してから響板に通す(PA4 の機構音・打弦の雑音)。
+  body_sources は響板を通さずに足す入口(spec の mechanism.through_board が false のときの機構音。既定の spec では使わない)。
 """
 from __future__ import annotations
 
@@ -59,17 +96,31 @@ import numpy as np
 from numba import njit
 
 from src.audio.limiter import Limiter, LimiterParams
-from src.audio.mechanism import MechanismParams, MechanismSource
-from src.audio.piano import NEWTON_ITERS, PianoWGParams
+from src.audio.mechanism import MechanismParams, MechanismSource, mech_params_from_spec
 from src.audio.soundboard import Soundboard, SoundboardParams
 from src.audio.piano_noise import StrikeNoiseParams, StrikeNoiseSource
-from src.audio.piano_temp import PIANO_TEMP_SPEC, load_piano_temp_params, mech_params_from_spec
-from src.audio.waveguide import BUF_LEN, Polarization, StringDesign, design_string
+from src.audio.waveguide import BUF_LEN, Polarization, StringDesign, WaveguideParams, design_string
 from src.events.types import Event, EventKind
 from src.physics.key import PROJECT_ROOT
 from src.physics.units import load_spec
 
 UNISON_SPEC = PROJECT_ROOT / "spec" / "audio" / "piano.yaml"
+NEWTON_ITERS = 30    # ハンマーと弦のやり取りのニュートン法の反復の上限(C2: src/audio/piano.py から移した)
+
+
+@dataclass(frozen=True)
+class PianoWGParams(WaveguideParams):
+    """鍵ごとの f0・B を表で持つ導波管の値(design_string は p.f0(key)・p.B(f0) を呼ぶ)。C2: src/audio/piano.py から移した。"""
+    f0_table: tuple = ()      # 鍵ごとの f0(第 1 倍音 / √(1+B))[Hz]
+    B_table: tuple = ()       # 鍵ごとの B
+
+    def f0(self, key: int) -> float:
+        return self.f0_table[key]
+
+    def B(self, f0: float) -> float:
+        # f0 は f0_table の値で呼ばれる → 一番近い鍵の B
+        i = int(np.argmin(np.abs(np.asarray(self.f0_table) - f0)))
+        return self.B_table[i]
 
 
 @dataclass(frozen=True)
@@ -102,7 +153,7 @@ class UnisonParams:
     mech: MechanismParams = field(default_factory=MechanismParams)
     soundboard: SoundboardParams = field(default_factory=SoundboardParams)   # PA3(既定の無効 = PA2 の音)
     strike_noise: StrikeNoiseParams = field(default_factory=StrikeNoiseParams)   # PA4(既定の無効 = PA3 の音)
-    mech_through_board: bool = False   # PA4: 機構音を響板に通す(False = PA3 まで: 響板の後に足す)
+    mech_through_board: bool = False   # PA4: 機構音を響板に通す(spec の mechanism.through_board。False = 響板の後に足す)
     limiter: LimiterParams = field(default_factory=LimiterParams)   # PA6: 出力の最後のリミッター(既定の無効 = PA4 まで)
 
     @property
@@ -153,13 +204,11 @@ def limiter_params(lm: dict | None) -> LimiterParams:
                          release_s=float(lm.get("release", 0.2)))
 
 
-def load_unison_params(path: str | Path = UNISON_SPEC, pa2: bool = False, pa3: bool = False, pa6: bool = False,
-                       **override) -> tuple[UnisonParams, list[str]]:
-    """既定は PA4 の音(PA3 + 打弦の雑音 + 響板を通る機構音)。
-    pa6=True で PA6 の出力(全体の音量 output.pa6_master_gain + リミッター output.limiter)。音色は PA4 のまま
-    (人間が決めた音色 piano_human_v1 は src/audio/piano_preset.py が上に当てはめる)。
-    pa3=True で PA3 の音(打弦の雑音なし、機構音は P6 の仮の音を響板の後に足す、PA3 の全体の音量 output.pa3_master_gain)。
-    pa2=True で PA2 の音(さらに響板なし、PA2 の全体の音量 output.pa2_master_gain)。"""
+def load_unison_params(path: str | Path = UNISON_SPEC, pa6: bool = False, **override) -> tuple[UnisonParams, list[str]]:
+    """spec の値の音(1 音 3 本の弦 + 駒 + 響板 + 打弦の雑音 + 響板を通る機構音)。出力は PA4 の全体の音量 output.master_gain。
+    pa6=True で PA6 の出力(全体の音量 output.pa6_master_gain + リミッター output.limiter)。音色は spec の値のまま
+    (演奏の既定は、この上に src/audio/piano_preset.py が人間の決めた音色 piano_human_v1 を当てはめる)。
+    C2: pa2・pa3(PA2・PA3 の音)を消した。"""
     si, assumed = load_spec(path)
     ih, dc, hm, st, dm, vo = si["inharmonicity"], si["decay"], si["hammer"], si["string"], si["damper"], si["voice"]
     un, br = si["unison"], si["bridge"]
@@ -178,10 +227,9 @@ def load_unison_params(path: str | Path = UNISON_SPEC, pa2: bool = False, pa3: b
     det = det - det.mean()                               # 3 本の平均の音高 = 目標
     gap = tuple(float(x) for x in hm["string_gap"][:ns])
     mu = st["mass"] / st["length"]
-    # 機構音: PA4 は spec/audio/piano.yaml の mechanism(響板を通す)。sounds がなければ P6 の仮の音(piano_temp.yaml)
-    mc = si.get("mechanism", {})
-    mech_temp = load_piano_temp_params(PIANO_TEMP_SPEC)[0].mech
-    mech = mech_params_from_spec(mc) if "sounds" in mc else mech_temp
+    # 機構音: spec/audio/piano.yaml の mechanism(PA4。響板を通す)
+    mc = si["mechanism"]
+    mech = mech_params_from_spec(mc)
     p = UnisonParams(wg=wg, f1_table=tuple(f1), n_strings=ns, detune_cents=tuple(float(x) for x in det),
                      G=br["conductance"], K_b=br["stiffness"], G_exp=br.get("conductance_pitch_exp", 0.0),
                      K_b_exp=br.get("stiffness_pitch_exp", 0.0), T60_exp_pitch=dc.get("T60_pitch_exp", 0.0), hammer_mass=hm["mass"], K=hm["K"], p=hm["p"],
@@ -192,14 +240,7 @@ def load_unison_params(path: str | Path = UNISON_SPEC, pa2: bool = False, pa3: b
                      mech=mech, soundboard=soundboard_params(si.get("soundboard")),
                      strike_noise=strike_noise_params(si.get("strike_noise"), vo["ref_velocity"]),
                      mech_through_board=bool(mc.get("through_board", False)))
-    if pa2 or pa3:
-        # PA3 まで: 打弦の雑音なし、機構音は P6 の仮の音を響板の後に足す
-        key = "pa2_master_gain" if pa2 else "pa3_master_gain"
-        p = replace(p, strike_noise=StrikeNoiseParams(), mech=mech_temp, mech_through_board=False,
-                    master_gain_db=float(si["output"].get(key, si["output"]["master_gain"])))
-    if pa2:
-        p = replace(p, soundboard=SoundboardParams())
-    if pa6 and not (pa2 or pa3):
+    if pa6:
         p = replace(p, master_gain_db=float(si["output"]["pa6_master_gain"]),
                     limiter=limiter_params(si["output"].get("limiter")))
     return replace(p, **override), assumed
@@ -397,7 +438,7 @@ def _render_unison(out, n, NS, active, buf, wpos, n_int, fir, n_fir, ap_a, ap_k,
 
 
 class UnisonSynth:
-    """handle(ev) / render(n) / n_active(PA1 と同じ使い方)。key_id k → 鍵 k の 3 本の弦(弦 s = 3k + j)。"""
+    """handle(ev) / render(n) / n_active(ほかの音源と同じ使い方)。key_id k → 鍵 k の 3 本の弦(弦 s = 3k + j)。"""
 
     def __init__(self, fs: float, params: UnisonParams, _calibrate: bool = True):
         self.fs = float(fs)
@@ -482,7 +523,7 @@ class UnisonSynth:
         self.silent = np.full(nk, self.ref_rms * wg.silent_rel)
         self.silent_u = np.full(nk, self.ref_rms * params.silent_undamped_rel)
         # PA3: 響板(無効なら何もしない)。board_sources = 響板に通す音源(PA4: 打弦の雑音・機構音)、
-        # body_sources = 響板の後に足す音源(PA3 までの機構音。--synth pa3 / pa2 で使う)
+        # body_sources = 響板の後に足す音源(spec の mechanism.through_board が false のときの機構音)
         self.soundboard = Soundboard(self.fs, params.soundboard)
         self.board_sources: list = []
         self.body_sources: list = []
@@ -625,7 +666,7 @@ class UnisonSynth:
 
 def render_offline(events: list[Event], fs: float, duration: float, params: UnisonParams, mech: bool = True,
                    synth_out: list | None = None) -> np.ndarray:
-    """イベントを t_sim のフレームに正確に置いて合成する(PA1 の render_offline と同じ形)。
+    """イベントを t_sim のフレームに正確に置いて合成する(テスト・解析用)。
     mech=False で機構音と打弦の雑音(PA4)を外す(弦の音だけを測るとき)。"""
     if not mech:
         params = replace(params, mech=MechanismParams(), strike_noise=StrikeNoiseParams())

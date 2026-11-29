@@ -1,4 +1,9 @@
-"""P6 ヘッドレステスト: ピアノのイベント層と仮の音(1鍵 C4)。
+"""P6 ヘッドレステスト: ピアノのイベント層と音(1鍵 C4)。
+C2: 音は P6 の仮の音(src/audio/piano_temp.py。削除)から、演奏の既定の音(src/audio/piano_preset.py の load_with_preset =
+  piano_human_v1。src/audio/piano_unison.py の鍵 0 = C4)に変えた。守る内容(下の自動判定)は同じ。変えたのは次の 3 つ:
+  ・基本周波数の目標: 平均律の 261.63 Hz → 既定の音の目標(PA0 で録音から測った第 1 倍音。spec の pitch → f1_table[0])
+  ・音の大きさ・明るさは「弦の音」で測る: 機構音に加えて、打弦の雑音(PA4)とリミッター(PA6)も外す(響板は通す)
+  ・パルスの幅(仮の音だけの値)の記録をやめた
 
 pytest:    .venv/bin/python -m pytest tests/test_piano_events_p6.py -s
            (test_realtime_latency は音声のデバイスを開いて実際に鳴らす。止めるときは P6_NO_AUDIO=1)
@@ -19,7 +24,7 @@ pytest:    .venv/bin/python -m pytest tests/test_piano_events_p6.py -s
   ・ペダルを踏んだまま 10 回: hammer_strike は毎回 1 回、damper_touch は 0 回。ペダルを離すと damper_touch が 1 回
   ・鍵を途中まで戻して打ち直す連打(ジャックが戻る量)と、周期 250 ms の連打で、hammer_strike が打弦ごとに 1 回
   ・音の大きさと明るさが、打弦の速さに対して単調に増える
-  ・基本周波数が 261.63 Hz の ±2 セント以内
+  ・基本周波数が目標(録音から測った第 1 倍音)の ±2 セント以内
   ・ペダルなしで離すと音が止まる(damper_touch から −40 dB まで 0.5 s 以内)
   ・hammer_strike → 音の遅れ 20 ms 以下(実時間、音声のプロセス)
   ・ハプシコードとの比較: 押す力を変えても、ハプシコードの弦の音量はほぼ変わらず(1 dB 以内)、ピアノは 10 dB 以上変わる
@@ -42,8 +47,11 @@ from scipy.io import wavfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from src.audio.limiter import LimiterParams  # noqa: E402
 from src.audio.mechanism import MechanismParams  # noqa: E402
-from src.audio.piano_temp import PianoTempSynth, load_piano_temp_params, render_offline  # noqa: E402
+from src.audio.piano_noise import StrikeNoiseParams  # noqa: E402
+from src.audio.piano_preset import load_with_preset  # noqa: E402
+from src.audio.piano_unison import UnisonSynth, render_offline  # noqa: E402
 from src.events.piano_events import PianoEventLayer, load_piano_event_params  # noqa: E402
 from src.events.types import Event, EventKind as K  # noqa: E402
 from src.physics.piano.action import PianoAction, build_action  # noqa: E402
@@ -57,7 +65,7 @@ FORCES_GF = (60, 80, 120, 200, 300, 400, 500, 1000)   # 指示の押す力
 CYCLE_FORCES_GF = (120, 400)
 N_CYCLES = 100
 N_PEDAL_CYCLES = 10
-F0_TARGET = 261.63
+F0_TARGET = load_with_preset(None).f1_table[0]   # C4 の第 1 倍音の目標 [Hz](PA0 で録音から測った値。spec の pitch)
 F0_TOL_CENTS = 2.0
 STOP_DB = 40.0
 STOP_MAX_S = 0.5
@@ -187,10 +195,14 @@ def repeat_period(rig: Rig, force_gf: float, period: float, n: int = 10) -> list
 
 
 # ====================================================================== 音の測定
+def default_params():
+    """演奏の既定の音(GUI と同じ)。"""
+    return load_with_preset(None)
+
+
 def string_params():
-    """弦の音だけ(機構音なし)のパラメータ。音の大きさ・明るさ・減衰の測定用。"""
-    pp, _ = load_piano_temp_params()
-    return replace(pp, mech=MechanismParams())
+    """弦の音だけ(機構音・打弦の雑音・リミッターなし。響板は通す)のパラメータ。音の大きさ・明るさ・減衰の測定用。"""
+    return replace(default_params(), mech=MechanismParams(), strike_noise=StrikeNoiseParams(), limiter=LimiterParams())
 
 
 def shift_events(evs: list[Event], t0: float) -> list[Event]:
@@ -238,7 +250,6 @@ class Sound:
     t_strike: float = float("nan")     # 押し始めから [s]
     peak_db: float = float("nan")      # 弦の音(機構音なし)の最大値 [dBFS]
     centroid_hz: float = float("nan")  # 打弦の 0.1 s 後のスペクトルの重心 [Hz](弦の音)
-    width_ms: float = float("nan")     # パルスの幅(spec の式)
     t_touch: float | None = None       # 押し始めから [s]
     t40_s: float | None = None         # damper_touch から −40 dB まで [s]
     drop_db: float = float("nan")      # 離してから(ペダルなしの t40 と同じ時間で)何 dB 下がったか
@@ -270,7 +281,6 @@ def measure_sound(rig: Rig, force_gf: float, pedal: bool, pt, ps) -> Sound:
         r.velocity, r.t_strike = st[0].data["velocity"], st[0].t_sim
         r.peak_db = db(float(np.abs(y[int(r.t_strike * FS):int((r.t_strike + 0.5) * FS)]).max()))
         r.centroid_hz = centroid(y, r.t_strike + 0.1)
-        r.width_ms = ps.width(r.velocity) * 1e3
     touch = [e for e in evs if e.kind == K.DAMPER_TOUCH and e.t_sim > HOLD_SOUND_S]
     e_db, tt = env_db(y)
     if touch:
@@ -292,11 +302,10 @@ def pedal_drop(snd_pedal: Sound, t_touch: float, t40: float) -> float:
 
 
 def measure_f0(pt) -> tuple[float, float]:
-    """400 gf 相当(2.2 m/s)の打弦をダンパーなしで 4 s 鳴らし、0.5〜4.0 s の第 1 倍音。戻り (Hz, 設計上の第 1 倍音 Hz)。"""
+    """400 gf 相当(2.2 m/s)の打弦をダンパーなしで 4 s 鳴らし、0.5〜4.0 s の第 1 倍音。戻り (Hz, 目標の第 1 倍音 Hz)。"""
     evs = [Event(K.DAMPER_LIFT, 0.0, 0.0, 0, 0, {}), Event(K.HAMMER_STRIKE, 0.01, 0.0, 0, 0, dict(velocity=2.2))]
     y = render_offline(evs, FS, 4.0, pt)
-    syn = PianoTempSynth(FS, pt)
-    return first_partial_hz(y, 0.5, 4.0), float(syn.designs[0].partial_f[0])
+    return first_partial_hz(y, 0.5, 4.0), float(pt.f1_table[0])
 
 
 # ====================================================================== ハプシコードとの比較
@@ -307,7 +316,7 @@ def harpsichord_levels(forces=(50, 80, 120, 200)) -> list[tuple[float, float, fl
     from src.audio.waveguide import render_offline as wg_render
     from src.events.keyboard_events import KeyboardEventLayer
     from src.physics.keyboard import build_keyboard
-    hp = replace(load_synth_params("waveguide"), mech=MechanismParams())
+    hp = replace(load_synth_params(), mech=MechanismParams())
     cid = p.connect(p.DIRECT)
     kbd, _, _ = build_keyboard(cid)
     kbd.settle(0.3)
@@ -347,8 +356,7 @@ def realtime_latency(forces=FORCES_GF, hold: float = 0.5, rest: float = 0.6) -> 
     from src.audio.process import AudioProcess
     from src.audio.stream import DEFAULT_BLOCKSIZE, DEFAULT_LATENCY
     from src.physics.key_gui import wait_until
-    pt, _ = load_piano_temp_params()
-    audio = AudioProcess(pt, blocksize=DEFAULT_BLOCKSIZE, latency=DEFAULT_LATENCY)
+    audio = AudioProcess(default_params(), blocksize=DEFAULT_BLOCKSIZE, latency=DEFAULT_LATENCY)
     cid = p.connect(p.DIRECT)
     act, _ = build_action(cid, stage="p5")
     act.settle()
@@ -469,7 +477,7 @@ def test_fast_repeat(rig, force_gf):
 
 @pytest.fixture(scope="module")
 def sounds(rig):
-    pt, _ = load_piano_temp_params()
+    pt = default_params()
     ps = string_params()
     return {(f, ped): measure_sound(rig, f, ped, pt, ps) for f in FORCES_GF for ped in (False, True)}
 
@@ -478,8 +486,7 @@ def sounds(rig):
 def test_loudness_and_brightness_increase(sounds):
     rr = sorted((s for (f, ped), s in sounds.items() if not ped), key=lambda s: s.velocity)
     for s in rr:
-        print(f"{s.force_gf:5.0f} gf: v {s.velocity:.3f} m/s, peak {s.peak_db:6.1f} dB, centroid {s.centroid_hz:5.0f} Hz, "
-              f"width {s.width_ms:.2f} ms")
+        print(f"{s.force_gf:5.0f} gf: v {s.velocity:.3f} m/s, peak {s.peak_db:6.1f} dB, centroid {s.centroid_hz:5.0f} Hz")
     assert all(not math.isnan(s.velocity) for s in rr)
     assert all(b.peak_db > a.peak_db for a, b in zip(rr, rr[1:]))
     assert all(b.centroid_hz > a.centroid_hz for a, b in zip(rr, rr[1:]))
@@ -499,10 +506,9 @@ def test_damper_stops_sound(sounds):
 
 @pytest.mark.slow
 def test_fundamental_frequency():
-    pt, _ = load_piano_temp_params()
-    f, f_design = measure_f0(string_params())
+    f, f_target = measure_f0(string_params())
     c = 1200 * math.log2(f / F0_TARGET)
-    print(f"first partial: measured {f:.3f} Hz ({c:+.2f} cents), design {f_design:.3f} Hz")
+    print(f"first partial: measured {f:.3f} Hz ({c:+.2f} cents vs target {f_target:.3f} Hz)")
     assert abs(c) <= F0_TOL_CENTS
 
 
@@ -620,7 +626,7 @@ def write_outputs() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     t_start = time.perf_counter()
     rig = Rig()
-    L = ["P6: piano event layer and temporary sound (C4, 1 key)", ""]
+    L = ["P6: piano event layer and the default sound (C4, 1 key)", ""]
     ep = load_piano_event_params()
     L.append(f"event params: {ep}")
     # --- 100 回・ペダル・連打
@@ -650,30 +656,30 @@ def write_outputs() -> None:
         for T in (0.3, 0.25, 0.2):
             L.append(f"repeat {f} gf period {T * 1e3:.0f} ms: (phys, strike) {repeat_period(rig, f, T)}")
     # --- 音
-    pt, _ = load_piano_temp_params()
+    pt = default_params()
     ps = string_params()
     snd = {(f, ped): measure_sound(rig, f, ped, pt, ps) for f in FORCES_GF for ped in (False, True)}
     for (f, ped), s in snd.items():
         wavfile.write(OUT / f"p6_{f}gf{'_pedal' if ped else ''}.wav", int(FS), (np.clip(s.y_mech, -1, 1) * 32767).astype(np.int16))
-    L.append("\n== per force (string only for level/centroid; WAVs include the mechanism sounds)")
-    L.append("force_gf | v_m/s | t_strike_ms | width_ms | peak_dB | centroid_Hz | t_touch_s | -40dB_after_touch_s | pedal: drop_dB")
+    L.append("\n== per force (string only for level/centroid; WAVs are the default sound)")
+    L.append("force_gf | v_m/s | t_strike_ms | peak_dB | centroid_Hz | t_touch_s | -40dB_after_touch_s | pedal: drop_dB")
     with open(OUT / "p6_forces.csv", "w", newline="") as fh:
         w = csv.writer(fh)
-        w.writerow(["force_gf", "pedal", "velocity_m_s", "t_strike_ms", "width_ms", "peak_db", "centroid_hz", "t_touch_s",
+        w.writerow(["force_gf", "pedal", "velocity_m_s", "t_strike_ms", "peak_db", "centroid_hz", "t_touch_s",
                     "t_minus40db_after_touch_s", "pedal_drop_db_same_time"])
         for f in FORCES_GF:
             s, sp = snd[(f, False)], snd[(f, True)]
             drop = pedal_drop(sp, s.t_touch, s.t40_s) if s.t_touch and s.t40_s else float("nan")
-            L.append(f"{f:5d} | {s.velocity:.3f} | {s.t_strike * 1e3:5.0f} | {s.width_ms:.2f} | {s.peak_db:6.1f} | "
+            L.append(f"{f:5d} | {s.velocity:.3f} | {s.t_strike * 1e3:5.0f} | {s.peak_db:6.1f} | "
                      f"{s.centroid_hz:5.0f} | {s.t_touch} | {s.t40_s} | {drop:.1f}  (pedal: v {sp.velocity:.3f}, "
                      f"peak {sp.peak_db:.1f}, centroid {sp.centroid_hz:.0f})")
             for x, dd in ((s, ""), (sp, f"{drop:.2f}")):
-                w.writerow([f, int(x.pedal), f"{x.velocity:.4f}", f"{x.t_strike * 1e3:.1f}", f"{x.width_ms:.3f}",
+                w.writerow([f, int(x.pedal), f"{x.velocity:.4f}", f"{x.t_strike * 1e3:.1f}",
                             f"{x.peak_db:.2f}", f"{x.centroid_hz:.0f}", x.t_touch or "", x.t40_s or "", dd])
     f0, f0d = measure_f0(ps)
-    L.append(f"\n== first partial: measured {f0:.3f} Hz ({1200 * math.log2(f0 / F0_TARGET):+.2f} cents), design {f0d:.3f} Hz, "
-             f"target {F0_TARGET} Hz")
-    syn = PianoTempSynth(FS, ps)
+    L.append(f"\n== first partial: measured {f0:.3f} Hz ({1200 * math.log2(f0 / F0_TARGET):+.2f} cents), "
+             f"target {f0d:.3f} Hz")
+    syn = UnisonSynth(FS, ps)
     dsg = syn.designs[0]
     cents = 1200 * np.log2(dsg.partial_f / dsg.partial_f_target)
     L.append(f"string design: B {dsg.B:.2e}, dispersion {dsg.ap_k} sections (a {dsg.ap_a:.3f}), delay {dsg.n_int} + "
@@ -752,7 +758,7 @@ def write_outputs() -> None:
     a.plot(FORCES_GF, [s.velocity for s in rp], "x--", label="pedal")
     a.set_xscale("log"), a.set_xlabel("press force [gf]"), a.set_ylabel("hammer speed at strike [m/s]"), a.grid(alpha=.3), a.legend()
     a = ax[0, 1]
-    a.plot(FORCES_GF, [s.peak_db for s in rr], "o-", label="piano (P6 temporary, string)")
+    a.plot(FORCES_GF, [s.peak_db for s in rr], "o-", label="piano (default, string)")
     a.plot([x[0] for x in hl], [x[1] for x in hl], "s-", label="harpsichord (human_v1, string)")
     a.set_xscale("log"), a.set_xlabel("press force [gf]"), a.set_ylabel("string peak [dBFS]"), a.grid(alpha=.3), a.legend()
     a = ax[1, 0]

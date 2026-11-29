@@ -2,7 +2,7 @@
 
 なぜ表にするか: ツールで物理(PyBullet)を毎回動かすと 1 回 数秒かかる。ハプシコードのツールと同じく、
   物理で 1 度だけ測った「イベントの順番・時刻・速さ」を値で持ち、合成だけをその場で行う(反応の速さを優先)。
-測り方: analysis/piano_pa1.py の physics_events と同じ(13 鍵の鍵盤のヘッドレス、C4 を押す力 gf で押したまま HOLD 秒
+測り方: analysis/piano_play.py の physics_events と同じ(13 鍵の鍵盤のヘッドレス、C4 を押す力 gf で押したまま HOLD 秒
   → 離して REST 秒。ペダルなし)。13 鍵は同じ機構の複製なので、C4 の表をほかの音にも使う。
 出力: tools/piano_strike_table.yaml(時刻は hammer_strike = 0 からの秒。phase = press(押している間)/ release(離した後。
   時刻は離した瞬間 = 0 から))。物理を変えたら作り直す。

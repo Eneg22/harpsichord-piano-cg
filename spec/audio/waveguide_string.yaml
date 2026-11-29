@@ -97,7 +97,7 @@ beating:
   # 2 本の倍音の周波数の差 → うなり。V が先に減る → 第 1・第 2 倍音が「速く下がって長い尾」の 2 段になる。
   # 2 本の第 1 倍音は目標の周波数 f1 を中心に ±beat/2 に置く(音高の測定値がどちらに寄っても ±beat/2 以内)。
   # 音ごとのばらつきは乱数の種 seed と MIDI 番号から決める(毎回同じ値。同じ音は毎回同じ響き)。
-  enabled: true                    # false で A1 の音(導波管 1 本)に戻る(--synth a1)
+  enabled: true                    # false で A1 の音(導波管 1 本。うなりなし)
   beat_hz:
     value: [0.12, 0.30]
     assumed: true   # 第 1 倍音のうなりの周波数(2 本の差)の範囲。音ごとにこの範囲で選ぶ(対数で一様 = 周期で偏らない)。
@@ -331,7 +331,7 @@ mechanism:
       noise_decay_s: {value: 0.002, assumed: true}
 
 four_foot:
-  # 4' の弦(1 オクターブ上。waveguide.py の FourFootRank)。--synth 8ft で外せる。
+  # 4' の弦(1 オクターブ上。waveguide.py の FourFootRank)。
   # T60 と B は decay・inharmonicity の法則を 1 オクターブ上の音高で使い、T60 には下の倍率を掛ける。
   # 解析(tests/diag_4ft.py〔C1 で削除。Git の履歴に残る〕): 偶数倍音は全 11 音で両隣の奇数倍音より強いが、周波数・B は 8' の列に乗る(決定的ではない)。
   # 人間の判断(2026-11-26): 参照音は 8' + 4' で録音されている → 既定で有効
@@ -354,8 +354,8 @@ four_foot:
 
 output:
   # K1: 出力の全体の音量とリミッター(src/audio/waveguide.py の WaveguideSynth.render の最後。ピアノの PA6 と同じ作り)。
-  # 演奏の既定(--synth waveguide = load_waveguide_params(k1=True))だけに入る。音色(human_v1 の値)は変えない。
-  # k1=False の読み込み(テスト・評価・音色調整ツール・--synth 8ft / a4 など)は K1 の前の出力のまま
+  # 演奏の既定(src/audio/synths.py の load_synth_params = load_waveguide_params(k1=True))だけに入る。音色(human_v1 の値)は変えない。
+  # k1=False の読み込み(テスト・評価・音色調整ツール)は K1 の前の出力のまま
   master_gain_db:
     value: 6.6
     assumed: true   # C4〜C5 の 13 音の音階(1 音 0.5 s、既定の押す力 50 gf、物理のイベント)の integrated loudness

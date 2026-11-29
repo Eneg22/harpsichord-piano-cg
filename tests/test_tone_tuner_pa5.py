@@ -1,7 +1,8 @@
 """PA5: 音色調整ツールのピアノ版(tools/tone_tuner_piano.py、src/audio/piano_preset.py)の検収テスト。
 
   1) プリセットを保存して読み込むと、同じ値に戻る
-  2) つまみがすべて既定値のプリセットで鳴らした音が、PA4 の既定の音と同じ(GUI の --preset と同じ読み込み方。差がごく小さい)
+  2) つまみがすべて既定値のプリセットで鳴らした音が、spec の値の音(+ PA6 の出力)と同じ(GUI の --preset と同じ読み込み方。差がごく小さい)
+     C2: 前は「--preset pa4(PA4 の音色)とも同じ」も確かめていた(選択肢を消したので外した)。比べる相手は同じ
   3) ハプシコードのツール(tools/tone_tuner.py)の動作が変わっていない(専用の既存テストがなかったので足した:
      human_v1 を読んだ値が spec の既定値と同じ = 「spec の値に戻す」と human_v1 が同じ音)
 実行: pytest tests/test_tone_tuner_pa5.py(約 10 秒。プリセットは一時フォルダに書く。tools/tone_presets/ には書かない)
@@ -47,21 +48,21 @@ def test_save_load_roundtrip(tmp_path, base):
     assert PP.apply(base, got) == PP.apply(base, vals)       # 同じ値 → 同じ音のパラメータ
 
 
-def test_default_preset_sounds_like_pa4(tmp_path, base):
+def test_default_knobs_preset_sounds_like_spec(tmp_path, base):
+    """C2: 前の名前は test_default_preset_sounds_like_pa4。"""
     path = PP.save_preset("pa5_defaults", PP.defaults(base), "C4", 200, directory=tmp_path)
     params = PP.load_with_preset(str(path))                  # GUI の --preset と同じ読み込み方
-    # 既定値のプリセットは PA4 の音色そのもの(PA6 から、出力は PA6 の全体の音量 + リミッター)
+    # 既定値のプリセットは spec の値の音色そのもの(出力は PA6 の全体の音量 + リミッター)
     assert params == load_unison_params(pa6=True)[0]
-    assert params == PP.load_with_preset("pa4")
     base = params
     evs = tp.strike_events(tp.load_table()[200], 0)
-    y_pa4 = render_offline(evs, FS, 1.5, base).astype(float)
+    y_spec = render_offline(evs, FS, 1.5, base).astype(float)
     y_pre = render_offline(evs, FS, 1.5, params).astype(float)
-    y_tool = tp.render(params, 0, tp.load_table()[200], FS)[:len(y_pa4)]   # ツールの合成(設計のキャッシュ付き)
-    peak = np.abs(y_pa4).max()
+    y_tool = tp.render(params, 0, tp.load_table()[200], FS)[:len(y_spec)]   # ツールの合成(設計のキャッシュ付き)
+    peak = np.abs(y_spec).max()
     assert peak > 1e-4
-    assert np.abs(y_pre - y_pa4).max() <= 1e-6 * peak
-    assert np.abs(y_tool - y_pa4).max() <= 1e-6 * peak
+    assert np.abs(y_pre - y_spec).max() <= 1e-6 * peak
+    assert np.abs(y_tool - y_spec).max() <= 1e-6 * peak
 
 
 def test_harpsichord_tool_unchanged():

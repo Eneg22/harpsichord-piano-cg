@@ -42,16 +42,16 @@ A2: うなりと 2 段の減衰(spec の beating)。1 鍵に上のループを 2
 - 特定の倍音だけに 2 次共振器を足す方式は採らなかった。A0 の周期が低い倍音でほぼ 1/n で、2 本の導波管なら
   パラメータ 1 つ(beat)でその形が出る。共振器は倍音ごとに周波数・減衰・振幅が要り、2 段の減衰も別に作る必要がある。
 
-A3: 弾き始めの音と高い倍音(spec の attack と decay.T60_hf_*。--synth a2 で外せる)。
+A3: 弾き始めの音と高い倍音(spec の attack と decay.T60_hf_*)。
 - 励振を「くし形 × 積分器」のフィルタで作る(_excitation_modal)。非調和な倍音にも狙いの強さが入る。
   三角形に鋭いパルス(2.5 kHz より上で 6 dB/オクターブ明るい成分、10 kHz で低域通過)を足す。
 - こすれ音: 帯域通過の雑音の短い音。既定は (b) 弦の中(積分して励振に足す)。(a) 弦の外(カーネルの dry)も選べる。
 - 6 kHz より上の倍音の T60 を少し長くする(参照音の測定。13.5 kHz で 1.25 倍)。
 - 奇数番目の鍵の極性を反転する(同じサンプルで和音を弾いたときに立ち上がりの山が重なるのを防ぐ)。
 
-A4: 機構音(src/audio/mechanism.py。spec の mechanism。--synth a5 で外せる)。物理の接触イベントで鳴らし、body_sources から
-  響板に通す。4' の弦(FourFootRank。spec の four_foot。試作で既定ではない。--synth 4ft)。
-A5: 響板(src/audio/soundboard.py。spec の soundboard。--synth a3 で外せる)。全鍵の出力の和に、共鳴 6 個の
+A4: 機構音(src/audio/mechanism.py。spec の mechanism)。物理の接触イベントで鳴らし、body_sources から
+  響板に通す。4' の弦(FourFootRank。spec の four_foot。human_v1 で既定にした)。
+A5: 響板(src/audio/soundboard.py。spec の soundboard)。全鍵の出力の和に、共鳴 6 個の
   縦続フィルタを 1 回かける。弦以外の音源(A4 の機構音)は body_sources から同じ入口に足す。
 
 合成のループは numba(_render_kernel)。handle() は状態の数値を書き換えるだけ(コールバックの中で配列を作らない)。
@@ -142,13 +142,13 @@ class WaveguideParams:
     T60_hf_knee: float = 0.0      # A3: これより上の倍音の T60 を (f/knee)^hf_exp 倍にする(0 = 補正なし = A1/A2)
     T60_hf_exp: float = 0.0
     # K1: 出力の全体の音量とリミッター(ピアノの PA6 と同じ作り)。既定は 0 dB・無効 = K1 の前の音のまま。
-    #   load_waveguide_params(k1=True)(= 演奏の既定 --synth waveguide)で spec の output を使う。音色は変えない
+    #   load_waveguide_params(k1=True)(= 演奏の既定。src/audio/synths.py の load_synth_params)で spec の output を使う。音色は変えない
     master_gain_db: float = 0.0
     limiter: LimiterParams = LimiterParams()
 
     @property
     def damper_release(self) -> float:
-        """damper_touch から音が消えるまでの目安 [s](H5 の押下ごとの切り分けで使う。ToySynth と同じ名前)。"""
+        """damper_touch から音が消えるまでの目安 [s](H5 の押下ごとの切り分けで使う)。"""
         return self.damper_T60 + self.damper_ramp
 
     def f0(self, key: int) -> float:
@@ -227,28 +227,6 @@ def load_waveguide_params(path: str | Path = WAVEGUIDE_SPEC, k1: bool = False,
         from src.audio.piano_unison import limiter_params   # ピアノと同じ読み方(上限・先読み・戻り)
         p = replace(p, master_gain_db=float(out["master_gain"]), limiter=limiter_params(out.get("limiter")))
     return replace(p, **override), assumed
-
-
-# 4' だけを外す(--synth 8ft。聞き比べ用)
-NO_4FT_OVERRIDE = dict(four_ft_db=None)
-
-# A4 の標準(人間の聴感調整 human_v1 の前)に戻すための差し替え(--synth a4)。
-# human_v1 で spec の値を変えたので、前の値をここに残す(A1〜A5 に戻すときも、この上に重ねる)
-A4_SOUNDBOARD = SoundboardParams(enabled=True, freqs_hz=(527.0, 1117.0, 1592.0, 3990.0, 6810.0, 11146.0),
-                                 q=(4.78, 5.39, 6.00, 1.02, 4.59, 6.00), gains_db=(3.2, 1.7, -3.2, -3.3, -6.9, -4.2),
-                                 output_gain_db=1.0)
-A4_OVERRIDE = dict(beta=0.12, low_partial_db=0.0, soundboard=A4_SOUNDBOARD, four_ft_db=None, four_ft_beta=None,
-                   four_ft_T60_scale=1.0)
-
-# A5 の音に戻すための差し替え(--synth a5)。機構音を外す
-A5_OVERRIDE = dict(A4_OVERRIDE, mech=MechanismParams())
-
-# A3 の最終版に戻すための差し替え(--synth a3)。響板を外す
-A3_OVERRIDE = dict(A5_OVERRIDE, soundboard=SoundboardParams())
-
-# A2 の音に戻すための差し替え(--synth a2)。A3 で足したものをすべて外す
-A2_OVERRIDE = dict(exc_method="fourier", pulse_cross_hz=0.0, pulse_lp_hz=0.0, noise_mode="off", T60_hf_knee=0.0,
-                   T60_hf_exp=0.0, alternate_polarity=False, **A3_OVERRIDE)
 
 
 # ====================================================================== 設計(起動時に 1 回。numpy / scipy)
@@ -625,7 +603,7 @@ def _render_kernel(out, n, active, buf, wpos, n_int, fir, n_fir, ap_a, ap_k, ap_
 
 
 class WaveguideSynth:
-    """ToySynth と同じ使い方(handle / render / n_active)。key_id k → 鍵 k(C4 + k 半音)の導波管(A1: 1 本、A2: 2 本)。"""
+    """ほかの音源と同じ使い方(handle / render / n_active)。key_id k → 鍵 k(C4 + k 半音)の導波管(A1: 1 本、A2: 2 本)。"""
 
     def __init__(self, fs: float, params: WaveguideParams):
         self.fs = float(fs)
@@ -759,7 +737,7 @@ class FourFootRank:
 
 
 def render_offline(events: list[Event], fs: float, duration: float, params: WaveguideParams) -> np.ndarray:
-    """イベントを t_sim のフレームに正確に置いて合成する(テスト・評価用。toy_synth.render_offline と同じ形)。"""
+    """イベントを t_sim のフレームに正確に置いて合成する(テスト・評価用)。"""
     syn = WaveguideSynth(fs, params)
     total = int(round(duration * fs))
     out = np.zeros(total, np.float32)

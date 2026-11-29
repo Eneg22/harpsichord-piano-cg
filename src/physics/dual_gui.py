@@ -55,11 +55,6 @@ DISPLAY_EVERY_S = 0.1
 
 
 # ====================================================================== 物理のプロセス
-def harp_synth_name(name: str) -> str:
-    from src.audio.synths import SYNTH_NAMES
-    return name if name in SYNTH_NAMES else "waveguide"
-
-
 def start_dual_audio(cfg: dict):
     """1 つの音声の出力に、ハプシコードとピアノの音源を入れる。--mute なら None。"""
     if cfg["mute"]:
@@ -70,14 +65,13 @@ def start_dual_audio(cfg: dict):
     from src.audio.synths import load_synth_params
 
     from .piano.gui import piano_synth_params
-    hname = harp_synth_name(cfg["synth"])
-    hp = load_synth_params(hname)
+    hp = load_synth_params()
     pp, plabel = piano_synth_params(cfg)
     lat = cfg["latency"] or DEFAULT_LATENCY
     lat = lat if lat in ("low", "high") else float(lat)
     cls = AudioProcess if cfg["audio"] == "process" else AudioThread
     audio = cls(DualParams(hp, pp), blocksize=cfg["blocksize"] or DEFAULT_BLOCKSIZE, latency=lat)
-    print(audio.describe() + f"  synth: harpsichord {hname} (全体の音量 {hp.master_gain_db:+.1f} dB + リミッター) / "
+    print(audio.describe() + f"  synth: harpsichord human_v1 (全体の音量 {hp.master_gain_db:+.1f} dB + リミッター) / "
           f"piano {plabel}", flush=True)
     return audio
 
@@ -275,7 +269,7 @@ def render_main(args) -> None:
     piano_pose = ctx.Array("d", HEADER + n_keys * N_POSE, lock=True)
     in_recv, in_send = ctx.Pipe(duplex=False)
     st_recv, st_send = ctx.Pipe(duplex=False)
-    cfg = dict(dt=args.dt, speed=args.speed, mute=args.mute, synth=args.synth or "", preset=args.preset,
+    cfg = dict(dt=args.dt, speed=args.speed, mute=args.mute, preset=args.preset,
                blocksize=args.blocksize, latency=args.latency, audio=args.audio, instrument=args.instrument)
     proc = ctx.Process(target=physics_main, args=(cfg, harp_pose, piano_pose, in_recv, st_send), daemon=False,
                        name="dual-physics")
