@@ -58,6 +58,7 @@ from pathlib import Path
 import numpy as np
 from numba import njit
 
+from src.audio.limiter import Limiter, LimiterParams
 from src.audio.mechanism import MechanismParams, MechanismSource
 from src.audio.piano import NEWTON_ITERS, PianoWGParams
 from src.audio.soundboard import Soundboard, SoundboardParams
@@ -102,6 +103,7 @@ class UnisonParams:
     soundboard: SoundboardParams = field(default_factory=SoundboardParams)   # PA3(既定の無効 = PA2 の音)
     strike_noise: StrikeNoiseParams = field(default_factory=StrikeNoiseParams)   # PA4(既定の無効 = PA3 の音)
     mech_through_board: bool = False   # PA4: 機構音を響板に通す(False = PA3 まで: 響板の後に足す)
+    limiter: LimiterParams = field(default_factory=LimiterParams)   # PA6: 出力の最後のリミッター(既定の無効 = PA4 まで)
 
     @property
     def damper_release(self) -> float:
@@ -144,9 +146,18 @@ def strike_noise_params(sn: dict | None, v_ref: float) -> StrikeNoiseParams:
                              seed=int(sn["seed"]), length_s=sn["shape_length"])
 
 
-def load_unison_params(path: str | Path = UNISON_SPEC, pa2: bool = False, pa3: bool = False,
+def limiter_params(lm: dict | None) -> LimiterParams:
+    """spec の output.limiter(PA6)→ LimiterParams(有効)。"""
+    lm = lm or {}
+    return LimiterParams(enabled=True, ceiling_db=float(lm.get("ceiling", -1.0)), lookahead_s=float(lm.get("lookahead", 0.001)),
+                         release_s=float(lm.get("release", 0.2)))
+
+
+def load_unison_params(path: str | Path = UNISON_SPEC, pa2: bool = False, pa3: bool = False, pa6: bool = False,
                        **override) -> tuple[UnisonParams, list[str]]:
     """既定は PA4 の音(PA3 + 打弦の雑音 + 響板を通る機構音)。
+    pa6=True で PA6 の出力(全体の音量 output.pa6_master_gain + リミッター output.limiter)。音色は PA4 のまま
+    (人間が決めた音色 piano_human_v1 は src/audio/piano_preset.py が上に当てはめる)。
     pa3=True で PA3 の音(打弦の雑音なし、機構音は P6 の仮の音を響板の後に足す、PA3 の全体の音量 output.pa3_master_gain)。
     pa2=True で PA2 の音(さらに響板なし、PA2 の全体の音量 output.pa2_master_gain)。"""
     si, assumed = load_spec(path)
@@ -188,6 +199,9 @@ def load_unison_params(path: str | Path = UNISON_SPEC, pa2: bool = False, pa3: b
                     master_gain_db=float(si["output"].get(key, si["output"]["master_gain"])))
     if pa2:
         p = replace(p, soundboard=SoundboardParams())
+    if pa6 and not (pa2 or pa3):
+        p = replace(p, master_gain_db=float(si["output"]["pa6_master_gain"]),
+                    limiter=limiter_params(si["output"].get("limiter")))
     return replace(p, **override), assumed
 
 
@@ -478,7 +492,9 @@ class UnisonSynth:
         if params.mech.enabled:
             src = MechanismSource(self.fs, params.mech, self.n_keys, wg.lowest_midi, self.ref_rms)
             (self.board_sources if params.mech_through_board else self.body_sources).append(src)
+        self.limiter = Limiter(self.fs, params.limiter)
         self.render(16)   # numba のコンパイル(キャッシュ済みならすぐ)
+        self.limiter.reset_stats()
 
     def ratio(self, k: int) -> float:
         return self.p.f1_table[k] / self.p.f1_table[0]
@@ -506,7 +522,8 @@ class UnisonSynth:
         wg1 = replace(self.p.wg, n_keys=1)        # C4 の 1 鍵だけ設計する(13 鍵ぶんを設計し直すと起動が遅い)
         # 響板なしの弦の大きさを基準にする(止める判定・機構音の大きさを PA2 と同じにするため)
         tmp = UnisonSynth(self.fs, replace(self.p, wg=wg1, mech=MechanismParams(), master_gain_db=0.0,
-                                           soundboard=SoundboardParams(), strike_noise=StrikeNoiseParams()),
+                                           soundboard=SoundboardParams(), strike_noise=StrikeNoiseParams(),
+                                           limiter=LimiterParams()),
                           _calibrate=False)
         tmp.strike(0, self.p.v_ref)
         y = tmp.render(int(round(self.fs / self.p.f1_table[0])))
@@ -602,6 +619,7 @@ class UnisonSynth:
         for src in self.body_sources:
             src.render_into(out)
         out *= self.master
+        self.limiter.process(out)          # PA6: 上限を超える瞬間だけ下げる(無効なら何もしない)
         return np.clip(out, -1.0, 1.0).astype(np.float32)
 
 

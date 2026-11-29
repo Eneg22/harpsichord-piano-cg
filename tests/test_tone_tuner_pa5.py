@@ -50,7 +50,10 @@ def test_save_load_roundtrip(tmp_path, base):
 def test_default_preset_sounds_like_pa4(tmp_path, base):
     path = PP.save_preset("pa5_defaults", PP.defaults(base), "C4", 200, directory=tmp_path)
     params = PP.load_with_preset(str(path))                  # GUI の --preset と同じ読み込み方
-    assert params == base                                     # 既定値のプリセットは PA4 のパラメータそのもの
+    # 既定値のプリセットは PA4 の音色そのもの(PA6 から、出力は PA6 の全体の音量 + リミッター)
+    assert params == load_unison_params(pa6=True)[0]
+    assert params == PP.load_with_preset("pa4")
+    base = params
     evs = tp.strike_events(tp.load_table()[200], 0)
     y_pa4 = render_offline(evs, FS, 1.5, base).astype(float)
     y_pre = render_offline(evs, FS, 1.5, params).astype(float)

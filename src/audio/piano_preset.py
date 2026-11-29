@@ -17,6 +17,8 @@ from .piano_unison import UnisonParams
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 PRESET_DIR = PROJECT_ROOT / "tools" / "tone_presets"
+DEFAULT_PRESET = "piano_human_v1"   # PA6: --preset を指定しないときの音色(人間が音色調整ツールで決めた値)
+PA4_PRESET = "pa4"                  # PA6: --preset pa4 で PA4 の音色(つまみがすべて既定値。ファイルは要らない)
 
 # (名前, 表示, 最小, 最大, 刻み, 既定値)。既定値 = PA4 の音(倍率 1、差 0、p と α と響板は spec の値)
 KNOBS = [
@@ -82,6 +84,8 @@ def preset_path(name_or_path: str) -> Path:
 def check_preset(name_or_path: str) -> str | None:
     """起動の前に確かめる(GUI の --preset)。問題があれば、人間向けの説明の文字列。なければ None。
     なぜ: 音声のプロセスの中で読むと、見つからないときに子プロセスの Traceback だけが出て分かりにくい。"""
+    if name_or_path == PA4_PRESET:
+        return None
     path = preset_path(name_or_path)
     if not path.exists():
         names = sorted(q.stem for q in PRESET_DIR.glob("*.yaml") if _is_piano(q))
@@ -126,9 +130,12 @@ def save_preset(name: str, vals: dict, note: str, force_gf: float, measured: dic
     return path
 
 
-def load_with_preset(name_or_path: str | None) -> UnisonParams:
-    """PA4 の音(spec)にプリセットを当てはめたもの。None なら PA4 の音のまま。"""
+def load_with_preset(name_or_path: str | None = None) -> UnisonParams:
+    """PA6 の既定の音のパラメータ: PA6 の出力(全体の音量 + リミッター)の上に、音色のプリセットを当てはめる。
+    None(--preset を指定しない)なら piano_human_v1(人間が決めた音色)。"pa4" なら PA4 の音色のまま(出力は PA6)。
+    なぜ spec に写さずプリセットとして読むか: 人間が決めた値を 1 か所(プリセットのファイル)にだけ置き、spec は PA4 の
+      測った・合わせ込んだ値のまま残す(写すと 2 か所の値がずれうる。PA4 に戻すのも簡単)。"""
     from .piano_unison import load_unison_params
-    base = load_unison_params()[0]
-    return base if not name_or_path else apply(base, load_preset(name_or_path))
-
+    base = load_unison_params(pa6=True)[0]
+    name = name_or_path or DEFAULT_PRESET
+    return base if name == PA4_PRESET else apply(base, load_preset(name))

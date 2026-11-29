@@ -69,11 +69,18 @@
 ### プリセットで GUI を起動する
 
 ```
-.venv/bin/python -m src.physics.keyboard_gui --instrument piano --preset piano_human_v1
+.venv/bin/python -m src.physics.keyboard_gui --instrument piano                       # 既定 = piano_human_v1(PA6)
+.venv/bin/python -m src.physics.keyboard_gui --instrument piano --preset pa4          # PA4 の音色
+.venv/bin/python -m src.physics.keyboard_gui --instrument piano --preset 名前          # ほかのプリセット
 ```
 
-- `--preset` には名前(tools/tone_presets/<名前>.yaml)かファイルのパスを渡す。指定しなければ PA4 の音のまま。
-- `--synth pa3` などの比較用の音とは一緒に使えない。ハプシコードでは使えない(エラー)。
+- PA6 から、`--preset` を指定しないと piano_human_v1 の音色で鳴る(spec には写さず、プリセットのファイルを読む。
+  src/audio/piano_preset.py の DEFAULT_PRESET)。`--preset pa4` は PA4 の音色(ファイルは要らない)。
+- 出力はどのプリセットでも PA6 の全体の音量(spec の output.pa6_master_gain_db)+ リミッター(上限 −1 dBFS)。
+  プリセットの「全体の音量」はその上からの差。
+- `--preset` には名前(tools/tone_presets/<名前>.yaml)かファイルのパスを渡す。
+- `--synth pa3` などの比較用の音とは一緒に使えない(PA3 までの音量のまま、リミッターなし)。ハプシコードでは使えない(エラー)。
+- ツールの出力も GUI と同じ(PA6 の全体の音量 + リミッター)。「PA4 ▶」は PA4 の音色を同じ出力で鳴らす。
 
 ### イベントの表
 

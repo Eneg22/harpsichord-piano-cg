@@ -33,6 +33,24 @@ output:
     assumed: true   # PA2 の全体の音量(--synth pa2 = 響板なしで使う)。13 鍵を 1000 gf・ペダルありで同時に弾いたピーク(0 dB で +21.4 dBFS、analysis/piano_pa2.py)
                     # → −3 dBFS 前後にするため −24.4 dB → 切りのよい −24.5 dB(→ 約 −3.1 dBFS)。PA1 は −15 dB
                     # (3 本の和で +9.5 dB 大きくなった分)
+  pa6_master_gain_db:
+    value: -5.2
+    assumed: true   # PA6 の全体の音量(既定の音 = piano_human_v1 + リミッター。load_unison_params(pa6=True))。
+                    # 200 gf の音階(C4〜C5、1 音 0.5 s、ペダルなし、物理のイベント)の integrated loudness(BS.1770、
+                    # src/audio/loudness.py)が −24 LUFS になる値(analysis/piano_pa6.py --fit で −5.21)。
+                    # 指示の −14 LUFS(+5.5 dB)では C4・1000 gf の単音でもリミッターが 10.7 dB 下げ、強弱の差が縮んだので、
+                    # 人間の判断で「強弱を優先」にした: 単音 1000 gf のピークが上限にほぼ届く大きさ(下げる量 0.01 dB)。和音はリミッターで抑える
+  limiter:
+    # PA6: 出力の最後のピークリミッター(src/audio/limiter.py)。PA4 までの音(pa6 でない読み込み)には入らない
+    ceiling_db:
+      value: -1.0
+      assumed: false  # 指示の値(−1 dBFS)
+    lookahead_s:
+      value: 0.001
+      assumed: true   # 先読み = 遅れ(48 kHz で 48 サンプル)。指示は 2 ms 以下。打弦の立ち上がり(約 1 ms)より短くはしない
+    release_s:
+      value: 0.2
+      assumed: true   # 戻りの時定数。ピアノの音は数秒続くので、短すぎると音量が揺れ(ポンピング)、長すぎると強い音のあとが小さく残る
   string_out_coef:
     value: 0.05
     assumed: true   # PA1 と同じ(弦の出力の倍率: 出力 = この値 × Z × 速度の波)。3 本の和を出力する

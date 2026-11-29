@@ -3,7 +3,7 @@
 実行:  .venv/bin/python -m src.physics.keyboard_gui [--speed 1.0] [--seconds N] [--mute] [--synth waveguide|8ft|...]
                                                    [--log-keys] [--auto scale|chord|gliss] [--view front|side]
                                                    [--single-process] [--instrument harpsichord|piano]
-                                                   [--preset 名前](ピアノだけ。PA5 の音色調整ツールのプリセット)
+                                                   [--preset 名前](ピアノだけ。音色のプリセット。既定 piano_human_v1、pa4 で PA4 の音色)
   既定は「描画と物理を別プロセス」(src/physics/keyboard_split.py。H6 の対策案1)。
   --single-process  比較用: 今までの 1 プロセスの GUI(GUI 接続で物理も進める)
   --speed     実時間に対する進み方の倍率(0.1 なら 10 倍のスローモーション)。物理の 1 ステップは変えず、待ち時間だけ延ばす

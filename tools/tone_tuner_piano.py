@@ -13,6 +13,7 @@
   イベント: tools/piano_strike_table.yaml(物理で C4 を押す力ごとに測った damper_lift / hammer_strike / key_bottom の
   時刻と速さ。ほかの音にも同じ表を使う)→ HOLD 秒押したまま → damper_touch / key_rest。
   鳴らす大きさ: ハプシコードのツールと違い、大きさをそろえない(強さによる音量の違いを聞くため)。GUI と同じ出力の大きさで鳴らす。
+  PA6: 出力は GUI と同じ(全体の音量 spec の output.pa6_master_gain + リミッター)。「全体の音量」のつまみはその上からの差。
 """
 from __future__ import annotations
 
@@ -34,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.audio import piano_preset as PP  # noqa: E402
+from src.audio.limiter import LimiterParams  # noqa: E402
 from src.audio.mechanism import MechanismParams  # noqa: E402
 from src.audio.piano_noise import StrikeNoiseParams  # noqa: E402
 from src.audio.piano_unison import UnisonParams, UnisonSynth, load_unison_params  # noqa: E402
@@ -80,7 +82,7 @@ class CachedSynth(UnisonSynth):
     def _reference_rms(self):
         # UnisonSynth._reference_rms と同じ(C4 を v_ref で打った 1 周期の RMS。響板・雑音・機構音なし)。CachedSynth で作る
         p = replace(self.p, wg=replace(self.p.wg, n_keys=1), mech=MechanismParams(), master_gain_db=0.0,
-                    soundboard=SoundboardParams(), strike_noise=StrikeNoiseParams())
+                    soundboard=SoundboardParams(), strike_noise=StrikeNoiseParams(), limiter=LimiterParams())
         if (self.fs, p) not in _REF_RMS:
             tmp = CachedSynth(self.fs, p, _calibrate=False)
             tmp.strike(0, self.p.v_ref)
@@ -147,7 +149,8 @@ def _work(params: UnisonParams, key: int, row: dict, sr: int) -> tuple[np.ndarra
 
 class PianoTuner:
     def __init__(self, note: str, force: int, preset: str | None):
-        self.base = load_unison_params()[0]          # PA4 の音(spec)。書き換えない
+        # PA4 の音色 + PA6 の出力(全体の音量 + リミッター。GUI と同じ)。書き換えない。「全体の音量」のつまみはこの上からの差
+        self.base = load_unison_params(pa6=True)[0]
         self.sr = int(sd.query_devices(kind="output")["default_samplerate"])   # デバイスの既定のレート(CLAUDE.md)
         self.table = load_table()
         if force not in self.table:

@@ -13,8 +13,9 @@
   --blocksize / --latency   音声の設定(ハプシコードと同じ。既定 128 フレーム・"low")
   --synth pa3 / pa2 / pa1 / piano_temp  比較用: PA3 の音(打弦の雑音なし)/ PA2 の音(響板なし)/
                       PA1 の音(1 音 1 弦、spec/audio/piano_pa1.yaml)/ P6・P7 の仮の音。
-                      指定しなければ PA4 の音(1 音 3 本の弦 + 駒 + 響板 + 打弦の雑音 + 機構音、spec/audio/piano.yaml)
-  --preset 名前      PA5: PA4 の音に音色調整ツールのプリセット(tools/tone_presets/<名前>.yaml)を当てはめる
+                      指定しなければ PA6 の音(PA4 の音 = 1 音 3 本の弦 + 駒 + 響板 + 打弦の雑音 + 機構音 に、人間が決めた
+                      音色 piano_human_v1 を当てはめ、全体の音量を −14 LUFS に合わせてリミッターを通す)
+  --preset 名前      PA5/PA6: 音色のプリセット(tools/tone_presets/<名前>.yaml)。既定 piano_human_v1。pa4 で PA4 の音色
 操作: A = 押す(押している間だけ)、スペース = サステインペダル(押している間だけ踏む。P5)、
   ↑↓ = 押す力を 1 段ずつ(60〜1000 gf、既定 200 gf。P0 で人間が P6 の試聴から決めた)、R = 休止位置へ(ペダルの状態はそのまま。
   音は damper_touch で止まる)。
@@ -450,11 +451,11 @@ def start_audio(cfg: dict):
         params, label = load_unison_params(pa2=True)[0], "pa2 (1 音 3 本の弦 + 駒、響板なし)"
     elif name == "pa3":
         params, label = load_unison_params(pa3=True)[0], "pa3 (1 音 3 本の弦 + 駒 + 響板)"
-    elif preset:
-        from src.audio.piano_preset import load_with_preset
-        params, label = load_with_preset(preset), f"pa4 + preset {preset}"
     else:
-        params, label = load_unison_params()[0], "pa4 (1 音 3 本の弦 + 駒 + 響板 + 打弦の雑音 + 機構音)"
+        # PA6: 既定は人間が決めた音色(piano_human_v1)+ PA6 の全体の音量 + リミッター。--preset pa4 で PA4 の音色
+        from src.audio.piano_preset import DEFAULT_PRESET, load_with_preset
+        params = load_with_preset(preset)
+        label = f"pa6 (preset {preset or DEFAULT_PRESET}、全体の音量 {params.master_gain_db:+.1f} dB + リミッター)"
     audio = cls(params, blocksize=cfg["blocksize"] or DEFAULT_BLOCKSIZE, latency=lat)
     print(audio.describe() + "  synth: " + label, flush=True)
     return audio
