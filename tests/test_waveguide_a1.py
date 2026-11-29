@@ -1,4 +1,4 @@
-"""A1: 導波管の弦の自動テスト(ヘッドレス・数秒)。詳しい評価は tests/eval_waveguide_a1.py。"""
+"""A1: 導波管の弦の自動テスト(ヘッドレス・数秒)。詳しい評価は tests/eval_waveguide_a1.py〔C1 で削除。Git の履歴に残る〕。"""
 from __future__ import annotations
 
 import numpy as np
@@ -42,7 +42,7 @@ def test_pitch_measured_c4_c5():
     """合成した音の第 1 倍音の周波数(長い FFT の山)が ±2 セント以内。
 
     A1 の音(うなりなし)で確かめる。A2 では 2 本の山が ±beat/2 に分かれ、2 s の窓では分離できず山の位置が
-    減衰の差で偏る(A2 の音高は tests/test_waveguide_a2.py で長い窓と A0 の方法で確かめる)。
+    減衰の差で偏る(A2 の音高は tests/test_waveguide_a2.py〔C1 で削除。Git の履歴に残る〕 で長い窓と A0 の方法で確かめる)。
     """
     fs = 44100
     p, _ = load_waveguide_params(beat_enabled=False)

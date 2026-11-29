@@ -12,7 +12,7 @@
   7) 物理の 1 ステップ(ヘッドレス、13 鍵を全部同時に押す): 平均 ≤ 600 µs、p99 ≤ 900 µs(3 回の中央値。P0 と同じ測り方)
   8) 実時間 60 秒(13 鍵、ばらばらの打鍵): P7 の 0 で決めた基準(最大の遅れ ≤ 25 ms、遅れたステップ ≤ 0.5 %、最後に遅れが残らない)
 速く回すとき: pytest tests/test_piano_keyboard_p7.py -k "not realtime"
-記録(判定しない)は tests/p7_record.py。
+記録(判定しない)は tests/p7_record.py〔C1 で削除。Git の履歴に残る〕。
 """
 from __future__ import annotations
 

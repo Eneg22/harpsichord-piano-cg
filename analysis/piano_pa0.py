@@ -921,7 +921,7 @@ def write_pitch_map(R, sfz):
 # ====================================================================== main
 
 def check(R) -> list[str]:
-    """自動判定の中身(tests/test_piano_pa0.py と同じ条件)。問題の一覧を返す。"""
+    """自動判定の中身(tests/test_piano_pa0.py〔C1 で削除。Git の履歴に残る〕 と同じ条件)。問題の一覧を返す。"""
     bad = []
     for r in R:
         for k in ("cents_pyin_et440", "cents_fit_et440"):

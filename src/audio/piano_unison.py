@@ -45,7 +45,7 @@ PA1 からの変更は 3 つ: (1) 1 音 3 本の弦(わずかに調律をずら�
 
 PA3: 響板と胴(spec/audio/piano.yaml の soundboard。--synth pa2 で外せる)。13 鍵の弦の出力の和(駒の力の和)を 1 本の
   フィルタ(ハプシコード A5 と同じ src/audio/soundboard.py のピーキング形 2 次 IIR の縦続)に通す。弦の側には戻さない
-  (駒の動き = PA2 の減衰とうなりはそのまま)。値の決め方は analysis/piano_pa3.py。
+  (駒の動き = PA2 の減衰とうなりはそのまま)。値の決め方は analysis/piano_pa3.py〔C1 で削除。Git の履歴に残る〕。
   入口: board_sources に入れた音源は、弦の出力と同じバッファに足してから響板に通す(PA4 の機構音・打弦の雑音のための入口)。
   body_sources(今は P6 の仮の機構音)は、PA2 と同じく響板を通さずに足す(PA4 で入れ替える)。
 """

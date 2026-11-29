@@ -12,7 +12,7 @@
   差し替えて合成する(src/audio/waveguide.py をそのまま使う。spec は書き換えない)。
   イベントは物理(押す力 ×1)と同じ順番と時刻: damper_lift −19 ms → pluck 0 → key_bottom +8 ms(408 mm/s)→
   jack_rail +9 ms(321 mm/s)→ 2.56 s 押したまま → damper_touch → key_rest +1 ms(82 mm/s)。
-  (時刻と速さは tests/a4_physics.py で測った値。物理をここで動かすと 1 回 1 秒以上かかるので、値で持つ)
+  (時刻と速さは tests/a4_physics.py〔C1 で削除。Git の履歴に残る〕 で測った値。物理をここで動かすと 1 回 1 秒以上かかるので、値で持つ)
   合成はオフライン(1 音 0.1〜0.2 s)で作り、sounddevice で鳴らすだけ(反応の速さを優先)。
   合成と参照音は、どちらも発音後 1 s の RMS を −20 dBFS にそろえて鳴らす(音色だけを比べるため)。
 
@@ -24,7 +24,7 @@
   low_db          8' の第 1〜3 倍音の強さ dB          → pluck.low_partials_db(励振に低い倍音だけの倍率。waveguide._low_shelf)
   sb527, sb1117   響板の低い共鳴(527 Hz・1117 Hz)の高さ dB → soundboard.resonances.gains_db の該当する番号
   hi6k, hi85      響板の山(6041 Hz・8543 Hz、Q 4)の高さ dB → soundboard.resonances の 7・8 番目(human_v1 で足した)
-                  (参照音 11 音に共通の山の位置。tests/diag_a5.py。spec にない場合は足す。0 dB なら何もしない)
+                  (参照音 11 音に共通の山の位置。tests/diag_a5.py〔C1 で削除。Git の履歴に残る〕。spec にない場合は足す。0 dB なら何もしない)
 「spec の値に戻す」は、起動時に読んだ spec(load_waveguide_params)から上の値を作る(defaults)。
   scrape          こすれ音の強さ                      → attack.scrape.in.level_coef
   mech_db         機構音の大きさ dB(全部の種類に)  → mechanism.sounds.*.level_db に足す
@@ -62,7 +62,7 @@ PRE = 0.2              # 合成の pluck の時刻 [s]
 DUR = 3.2              # 合成の長さ [s]
 PLAY_S = 3.0           # 鳴らす長さ(発音の 0.1 s 前から)[s]
 PLAY_RMS_DB = -20.0
-HI_PEAKS = ((6041.0, 4.0), (8543.0, 4.0))   # 響板に足す山(周波数 Hz, Q)。tests/diag_a5.py の参照音に共通の山
+HI_PEAKS = ((6041.0, 4.0), (8543.0, 4.0))   # 響板に足す山(周波数 Hz, Q)。tests/diag_a5.py〔C1 で削除。Git の履歴に残る〕 の参照音に共通の山
 BANDS = (0, 500, 1000, 2000, 4000, 8000, 16000)
 WIN = (0.03, 0.33)     # 倍音の強さ・帯域を測る窓(発音から)[s]。A5 の包絡と同じ
 

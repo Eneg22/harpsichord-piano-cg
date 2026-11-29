@@ -6,7 +6,7 @@
   4) 13 本で 1 ステップ 平均 ≤ 600 µs、99 パーセンタイル ≤ 900 µs(全部同時・ばらばら)
   5) 13 本を 60 秒、実時間で動かす(DIRECT、ばらばらの打鍵)。P7 の 0 で基準を変えた: 最大の遅れ ≤ 25 ms、遅れたステップ ≤ 0.5 %、
      最後に遅れが残らない(元は「遅れ 0 ms」。ハプシコード 13 鍵でも同じ程度に止められるので、macOS の割り込みとみなした。
-     比べた結果は tests/p7_realtime_compare.py → tests/output/p7/realtime_compare.txt)
+     比べた結果は tests/p7_realtime_compare.py〔C1 で削除。Git の履歴に残る〕 → tests/output/p7/realtime_compare.txt)
 
 重い(全部で 数分)。速く回すときは  pytest tests/test_piano_p0.py -k "not realtime"
 """

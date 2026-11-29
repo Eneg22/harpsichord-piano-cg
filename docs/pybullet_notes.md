@@ -37,7 +37,7 @@ H1 の GUI で「スペースを押してから鍵が動くまで 0.2〜0.3 秒�
 
 ## 計測の道具
 - `src/physics/key_gui.py --log` … 毎ループの入力・力・角度・時刻を `tests/output/key_gui_input_log_*.csv` に記録する。
-- `tests/key_gui_latency.py <csv>` … 押下ごとの遅れ、ループが止まった回数と長さ、実時間とのずれを集計する。
+- `tests/key_gui_latency.py〔C1 で削除。Git の履歴に残る〕 <csv>` … 押下ごとの遅れ、ループが止まった回数と長さ、実時間とのずれを集計する。
 
 ## 4. GUI の標準キーボードショートカットを無効にする
 - `p.configureDebugVisualizer(p.COV_ENABLE_KEYBOARD_SHORTCUTS, 0)` で、w(ワイヤーフレーム)・g(グリッド)・s(影)などを無効にする。
@@ -47,9 +47,9 @@ H1 の GUI で「スペースを押してから鍵が動くまで 0.2〜0.3 秒�
 
 ## 5. 固定ジョイントの子リンクは接触が解かれない(H2 で発見)
 - `createMultiBody` で `JOINT_FIXED` でつないだ子リンクに衝突形状を付けると、`getContactPoints` に接触点は出る
-  (めり込み量も正しい)が、法線力が 0 のままで、相手をすり抜ける。最小例: `tests/smoke/repro_fixed_link_contact.py`。
+  (めり込み量も正しい)が、法線力が 0 のままで、相手をすり抜ける。最小例: `tests/smoke/repro_fixed_link_contact.py〔C1 で削除。Git の履歴に残る〕`。
 - 同じ子リンクを `JOINT_PRISMATIC` にすると正しく止まる。H2 のダンパーはこの形(直動ジョイント + 布のばね)にした。
-- 切り分け(`tests/smoke/repro_fixed_link_contact.py`。条件を 1 つずつ変えて床に落とす):
+- 切り分け(`tests/smoke/repro_fixed_link_contact.py〔C1 で削除。Git の履歴に残る〕`。条件を 1 つずつ変えて床に落とす):
   | 条件 | 結果 |
   |---|---|
   | 子リンクの質量 1 g / 100 g / 1 kg | すべてすり抜け |

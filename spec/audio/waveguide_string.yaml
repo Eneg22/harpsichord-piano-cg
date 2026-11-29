@@ -142,7 +142,7 @@ beating:
 
 attack:
   # A3: 弾き始めの音と高い倍音(説明は src/audio/waveguide.py の _excitation_modal / _scrape_noise)。
-  # 診断(tests/diag_a3.py): A2 は弾いた直後の倍音の傾きが参照音より約 3 dB/オクターブ急で、4〜8 kHz が 5〜10 dB、
+  # 診断(tests/diag_a3.py〔C1 で削除。Git の履歴に残る〕): A2 は弾いた直後の倍音の傾きが参照音より約 3 dB/オクターブ急で、4〜8 kHz が 5〜10 dB、
   # 8〜16 kHz が 9〜13 dB 足りない(0.5 s でも同じ差 → 減衰ではなく最初の強さの不足)。倍音の間の雑音はほぼ無い。
   method: modal          # modal = くし形 × 積分器のフィルタで作る励振(非調和な倍音にも狙いの強さが入る)/ fourier = A2
   leak_coef:
@@ -213,7 +213,7 @@ attack:
 soundboard:
   # A5: 響板・胴(と録音の部屋・マイク)の形を、共鳴(ピーキング形の 2 次 IIR)の縦続で表す。説明は src/audio/soundboard.py。
   # 弦の出力(と将来の機構音)の和をこれに通す。音高・T60・うなりは変えない(共鳴の鳴り続ける時間は数 ms)。
-  # 値の決め方(tests/diag_a5.py → tests/fit_a5_soundboard.py): 鍵盤 5 音(C4 D4 E4 G4 C5)の倍音ごとの
+  # 値の決め方(tests/diag_a5.py〔C1 で削除。Git の履歴に残る〕 → tests/fit_a5_soundboard.py〔C1 で削除。Git の履歴に残る〕): 鍵盤 5 音(C4 D4 E4 G4 C5)の倍音ごとの
   #   「参照音 − A3 の最終版」(発音後 0.03〜0.33 s の強さ、各音の倍音の合計を 0 dB、199 点)に、共鳴 6 個を当てはめた。
   #   参照音 11 音(C2〜C6)に共通する形 R(f) の山 6.0 kHz・8.5 kHz、谷 1.9 kHz・6.8 kHz と照らし合わせて確かめた。
   #   響板そのものの値ではなく「録音された音との差を埋める形」(合成の音源の癖も含む)。
@@ -231,7 +231,7 @@ soundboard:
       value: [1.9, 0.7, -3.2, -3.3, -6.9, -4.2, 2.0, -4.5]
       assumed: true   # 山の高さ(負は谷)。高さに罰則 0.15 dB⁻¹ を付けた(0.05 では隣どうしで打ち消し合う大きな山と谷の組ができた)
                       # 人間の聴感調整(human_v1、2026-11-26。tools/tone_tuner.py): 527 Hz 3.2 → 1.9、1117 Hz 1.7 → 0.7 dB。
-                      # 7・8 番目(6041 Hz +2.0 dB、8543 Hz −4.5 dB、Q 4)を足した = 参照音 11 音に共通の山の位置(tests/diag_a5.py)。
+                      # 7・8 番目(6041 Hz +2.0 dB、8543 Hz −4.5 dB、Q 4)を足した = 参照音 11 音に共通の山の位置(tests/diag_a5.py〔C1 で削除。Git の履歴に残る〕)。
                       # 8.5 kHz は山の位置だが、聴感では下げる方を選んだ
   output_gain_db:
     value: 1.0
@@ -241,7 +241,7 @@ soundboard:
 mechanism:
   # A4: 機構音(src/audio/mechanism.py)。物理の接触イベント(key_bottom / jack_rail / key_rest)と pluck で鳴らし、
   # 弦と同じ入口から響板に通す。値はすべて仮置き。
-  # 参照音の診断(tests/diag_a4.py。鍵盤の範囲 C4〜C5 の 5 音): 発音の 0〜60 ms に、1 kHz 未満・倍音の帯域の外の成分が
+  # 参照音の診断(tests/diag_a4.py〔C1 で削除。Git の履歴に残る〕。鍵盤の範囲 C4〜C5 の 5 音): 発音の 0〜60 ms に、1 kHz 未満・倍音の帯域の外の成分が
   #   倍音全体の −12〜−19 dB(A5 の合成は −37〜−44 dB)。125〜250 Hz が最も強く、最大は 136〜175 Hz、重心 220〜350 Hz。
   #   山は発音の 10〜20 ms 後、−20 dB まで 150〜195 ms。録音は発音の直前から始まるので、押し始めの音は測れない。
   #   物理(×1 = 50 gf)では key_bottom が pluck の 8 ms 後、jack_rail が 9 ms 後 → 山の時刻と合う。
@@ -333,7 +333,7 @@ mechanism:
 four_foot:
   # 4' の弦(1 オクターブ上。waveguide.py の FourFootRank)。--synth 8ft で外せる。
   # T60 と B は decay・inharmonicity の法則を 1 オクターブ上の音高で使い、T60 には下の倍率を掛ける。
-  # 解析(tests/diag_4ft.py): 偶数倍音は全 11 音で両隣の奇数倍音より強いが、周波数・B は 8' の列に乗る(決定的ではない)。
+  # 解析(tests/diag_4ft.py〔C1 で削除。Git の履歴に残る〕): 偶数倍音は全 11 音で両隣の奇数倍音より強いが、周波数・B は 8' の列に乗る(決定的ではない)。
   # 人間の判断(2026-11-26): 参照音は 8' + 4' で録音されている → 既定で有効
   enabled: true
   level_db:
