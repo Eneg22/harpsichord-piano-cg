@@ -1,0 +1,93 @@
+"""E1a: 自動演奏の楽譜と、それを入力の共通層の形(KeyCommand・PedalCommand)にする入力元。
+
+楽譜は「押す時刻・離す時刻・MIDI のノート番号・押す力 [gf]」の並びと、ペダルの踏む・離す時刻。
+  M1 では MIDI ファイルからこの形を作る(ベロシティ → 押す力の対応、早めに押す補正はそこで決める)。
+ScoreSource.commands() が時刻順の (時刻, コマンド) を返す。鍵の番号は MIDI のノート番号(A0 = 21〜C8 = 108)。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from src.input.commands import Action, KeyCommand, PedalAction, PedalCommand
+
+
+@dataclass(frozen=True)
+class Note:
+    t_on: float      # 押す時刻 [s]
+    t_off: float     # 離す時刻 [s]
+    midi: int        # MIDI のノート番号
+    gf: float        # 押す力 [gf]
+
+
+@dataclass
+class Score:
+    notes: list[Note]
+    pedal: list[tuple[float, bool]] = field(default_factory=list)   # (時刻, True = 踏む)
+    length: float = 0.0     # 長さ [s](最後の音が消えるまでの余白を含む)
+    name: str = ""
+
+    def commands(self) -> list[tuple[float, object]]:
+        """時刻順の (時刻, KeyCommand | PedalCommand)。同じ時刻なら 離す → ペダル → 押す の順
+        (同じ鍵を同じ時刻に離して押す・ペダルの踏み替えと同時の和音で、取りこぼさないように)。"""
+        out = []
+        for n in self.notes:
+            out.append((n.t_on, 2, KeyCommand(Action.PRESS, n.midi, n.gf, n.t_on, "score")))
+            out.append((n.t_off, 0, KeyCommand(Action.RELEASE, n.midi, None, n.t_off, "score")))
+        for t, down in self.pedal:
+            out.append((t, 1, PedalCommand(PedalAction.DOWN if down else PedalAction.UP, t=t, source="score")))
+        out.sort(key=lambda x: (x[0], x[1]))
+        return [(t, c) for t, _, c in out]
+
+
+# ====================================================================== 組み込みの試し弾き(約 30 秒)
+WHITE = (0, 2, 4, 5, 7, 9, 11)
+
+
+def demo_score() -> Score:
+    """試し弾き。音が鳴るのは C4〜C5(MIDI 60〜72)だけ(E1a)。ほかの鍵は動きだけ。
+      ① 0.3 s〜   A0〜C8 の半音階(88 鍵すべて。0.075 s おき、各 0.15 s、300 gf)
+      ② 7.5 s〜   C4〜C5 の和音 4 つ(1.2 s 押す、0.3 s 休む)。押す力 120 → 250 → 500 → 1000 gf(だんだん強く)
+      ③ 13.9 s〜  ペダルを踏んで、C4〜C5 の白鍵の速い音階(16 分音符 ♩=120 = 0.125 s、各 0.11 s、200 gf)を 2 往復。
+                  最後の C4 を 18.2 s まで押し、ペダルは 19.2 s で離す(響きが残ってから止まる)
+      ④ 19.8 s〜  ペダルの踏み替え: 和音 5 つ(2 s ごと、各 1.8 s)。和音を押すと同時にペダルを離し、0.15 s 後に踏む
+    押す時刻と押す力は直接書いた値(仮置き。MIDI の対応は M1)。"""
+    notes: list[Note] = []
+    pedal: list[tuple[float, bool]] = []
+    # ①
+    for i, m in enumerate(range(21, 109)):
+        t = 0.3 + 0.075 * i
+        notes.append(Note(t, t + 0.15, m, 300.0))
+    # ②
+    chords = ((60, 64, 67, 72), (60, 65, 69, 72), (62, 67, 71), (60, 64, 67, 72))
+    for i, (ch, gf) in enumerate(zip(chords, (120.0, 250.0, 500.0, 1000.0))):
+        t = 7.5 + 1.5 * i
+        notes += [Note(t, t + 1.2, m, gf) for m in ch]
+    # ③
+    up = [60 + s for s in WHITE] + [72]
+    down = up[-2::-1]
+    seq = up + down + up[1:] + down
+    pedal.append((13.9, True))
+    for i, m in enumerate(seq):
+        t = 14.0 + 0.125 * i
+        off = 18.2 if i == len(seq) - 1 else t + 0.11
+        notes.append(Note(t, off, m, 200.0))
+    pedal.append((19.2, False))
+    # ④
+    prog = ((60, 64, 67), (60, 64, 69), (60, 65, 69), (62, 67, 71), (60, 64, 67, 72))
+    for i, ch in enumerate(prog):
+        t = 19.8 + 2.0 * i
+        notes += [Note(t, t + 1.8, m, 250.0) for m in ch]
+        if i > 0:
+            pedal.append((t, False))
+        pedal.append((t + 0.15, True))
+    pedal.append((29.9, False))
+    return Score(notes, pedal, length=31.5, name="demo")
+
+
+def truncate(score: Score, seconds: float) -> Score:
+    """先頭の seconds 秒だけ(試し用)。その時刻より後に押す音は捨て、押したままの音とペダルは seconds で離す。"""
+    notes = [Note(n.t_on, min(n.t_off, seconds), n.midi, n.gf) for n in score.notes if n.t_on < seconds]
+    pedal = [(t, d) for t, d in score.pedal if t < seconds]
+    if pedal and pedal[-1][1]:
+        pedal.append((seconds, False))
+    return Score(notes, pedal, length=min(score.length, seconds), name=score.name)

@@ -35,3 +35,16 @@ piano:
     1: {target: [-0.06, 0.0, 0.12], distance: 0.31, yaw: -90, pitch: -40}
     2: {target: [0.06, 0.0, 0.16], distance: 0.29, yaw: 0, pitch: -5}
     3: {target: [0.08, 0.0, 0.15], distance: 0.37, yaw: 40, pitch: -22}
+  # E1a: 88 鍵(A0〜C8)の表示(--mode full)と動画の書き出し(src/render/auto_video.py)のカメラ。仮置き(人間が調整する)。
+  #   読むのは src/render/scene.py だけ(演奏モードの load_view_spec は keys13・keys1 だけを読むので、ここは無視される)。
+  #   座標: y は A0 = 0、C8 = −1.193(鍵の間隔 13.71 mm × 87)。中央は y ≈ −0.596。
+  #   2・3 は右(C8 の側、−y)の外から見る(注視点を中央にすると、カメラが鍵盤の中に入る)。
+  #   表示のウィンドウも動画も 16:9。fov_deg = 縦の視野角 [度](動画の投影)。PyBullet の GUI の視野角は縦 90° で固定
+  #   (getDebugVisualizerCamera の投影行列で確かめた。変える API はない)なので、動画も 90° にして見える範囲をそろえる。
+  #   表示のウィンドウで V を押すと、今のカメラがこの形の 1 行で出る。
+  keys88:
+    fov_deg: 90
+    1: {target: [0.00, -0.5965, 0.12], distance: 0.50, yaw: -90, pitch: -48}
+    2: {target: [0.06, -1.193, 0.16], distance: 0.24, yaw: 0, pitch: -5}
+    3: {target: [0.06, -0.95, 0.15], distance: 0.55, yaw: 40, pitch: -25}
+

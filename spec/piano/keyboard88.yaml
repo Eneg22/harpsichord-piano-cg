@@ -1,0 +1,25 @@
+# ピアノ 88 鍵(A0〜C8)の配置仕様書 — E1a(自動演奏モードだけが使う。演奏モードの 13 鍵は spec/piano/keyboard.yaml のまま)
+#
+# 単位・書式は keyboard.yaml と同じ(キー名の末尾が単位。src/physics/units.py で SI に変換)。
+# 並べ方・頭の形・色・鍵の胴の幅・物理の間隔(100 mm)・リフトレールは keyboard.yaml の値をそのまま使う
+#   (src/physics/piano/keyboard88.py が keyboard.yaml を読み、鍵の数と最低音だけをここの値に替える)。
+#
+# 簡略化(E1a の指示、assumed): 88 鍵の機構はすべて C4 の値(key / action / damper.yaml)。
+#   実物は低音ほど鍵が長く、ハンマーが重く、弦が長い。高音(F6 あたりから上)にはダンパーがない。ここではどれも同じにする。
+#   打弦の速さは 88 鍵で同じになるはず(テスト 2 で A0・C4・C8 を確かめる)。
+
+lowest_midi_count:
+  value: 21
+  assumed: false   # 鍵 0 = A0(MIDI 21)。鍵 k は MIDI 21 + k(自動演奏モードの鍵の番号は MIDI のノート番号)
+keys_count:
+  value: 88
+  assumed: false   # A0〜C8(白鍵 52、黒鍵 36)
+
+collision_bit_cycle_count:
+  value: 8
+  assumed: false   # 設計上の値。衝突の組み合わせのビット(action.py。鍵ごとに 2 ビット)を 8 鍵ごとに使い回す。
+                   # action.py の MAX_KEYS は 16 だが、鍵 15 のビット 31(1 << 31)は pybullet の符号付き 32 ビットの int を超えて
+                   # OverflowError になった(E1a で確かめた。13 鍵では使わないので今まで出なかった)。使えるのは鍵 0〜14。
+                   # 鍵 k と鍵 k+8 は同じビットになるが、物理のプロセスでは 0.8 m(100 mm × 8)離れているので、
+                   # 外接箱が重ならず当たらない(描画のプロセスは stepSimulation を呼ばないので、当たりは計算しない)。
+                   # 4 の倍数にすると、接触の記憶を消すステップのずらし方((ステップ + key_index) % 4)も鍵の番号どおりになる。
