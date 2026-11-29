@@ -3,6 +3,7 @@
 実行:  .venv/bin/python -m src.physics.keyboard_gui [--speed 1.0] [--seconds N] [--mute] [--synth waveguide|8ft|...]
                                                    [--log-keys] [--auto scale|chord|gliss] [--view front|side]
                                                    [--single-process] [--instrument harpsichord|piano]
+                                                   [--preset 名前](ピアノだけ。PA5 の音色調整ツールのプリセット)
   既定は「描画と物理を別プロセス」(src/physics/keyboard_split.py。H6 の対策案1)。
   --single-process  比較用: 今までの 1 プロセスの GUI(GUI 接続で物理も進める)
   --speed     実時間に対する進み方の倍率(0.1 なら 10 倍のスローモーション)。物理の 1 ステップは変えず、待ち時間だけ延ばす
@@ -77,9 +78,19 @@ def main() -> None:
     ap.add_argument("--single-process", action="store_true")
     # P1: 楽器の選択。既定はハプシコード(今までの動作のまま)。piano は src/physics/piano/gui.py(同じ 3 プロセス構成)
     ap.add_argument("--instrument", choices=["harpsichord", "piano"], default="harpsichord")
+    # PA5: ピアノの音色のプリセット(tools/tone_presets/<名前>.yaml、音色調整ツールで保存したもの)。指定しなければ PA4 の音
+    ap.add_argument("--preset", default=None)
     args = ap.parse_args()
     if not args.speed > 0:
         ap.error("--speed は正の数")
+    if args.preset and args.instrument != "piano":
+        ap.error("--preset はピアノ(--instrument piano)だけ")   # ハプシコードの動作は変えない
+    if args.preset:
+        # 物理・音声のプロセスを起動する前に確かめる(見つからないときに子プロセスの Traceback にしない)
+        from src.audio.piano_preset import check_preset
+        msg = check_preset(args.preset)
+        if msg:
+            ap.error(msg)
     if args.instrument == "piano":
         from .piano.gui import main_piano
         main_piano(args)

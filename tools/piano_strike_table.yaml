@@ -1,0 +1,156 @@
+# PA5: 押す力 → イベントの表(tools/make_piano_strike_table.py が作る。音色調整ツールのピアノが読む)。
+# C4 を物理(13 鍵のヘッドレス、ペダルなし)で押して測った値。press の t_s は hammer_strike = 0 からの秒、
+# release の t_s は damper_touch = 0 からの秒(ツールは「押したままの長さ」の後に release を置く)。
+# 作った日: 2026-11-29、1 秒。物理を変えたら作り直す
+note: C4
+forces:
+- force_gf: 60
+  velocity_m_s: 0.0935
+  press:
+  - kind: damper_lift
+    t_s: -0.054
+  - kind: hammer_strike
+    t_s: 0.0
+    velocity: 0.0935
+  release:
+  - kind: damper_touch
+    t_s: 0.0
+  - kind: key_rest
+    t_s: 0.061
+    speed_mm_s: 86.9692
+- force_gf: 80
+  velocity_m_s: 0.5325
+  press:
+  - kind: damper_lift
+    t_s: -0.027
+  - kind: hammer_strike
+    t_s: 0.0
+    velocity: 0.5325
+  - kind: key_bottom
+    t_s: 0.123
+    speed_mm_s: 6.0731
+  release:
+  - kind: damper_touch
+    t_s: 0.0
+  - kind: key_rest
+    t_s: 0.06
+    speed_mm_s: 95.4396
+- force_gf: 120
+  velocity_m_s: 0.8979
+  press:
+  - kind: damper_lift
+    t_s: -0.018
+  - kind: hammer_strike
+    t_s: 0.0
+    velocity: 0.8979
+  - kind: key_bottom
+    t_s: 0.018
+    speed_mm_s: 67.4898
+  release:
+  - kind: damper_touch
+    t_s: 0.0
+  - kind: key_rest
+    t_s: 0.06
+    speed_mm_s: 95.927
+- force_gf: 200
+  velocity_m_s: 1.3641
+  press:
+  - kind: damper_lift
+    t_s: -0.011
+  - kind: hammer_strike
+    t_s: 0.0
+    velocity: 1.3641
+  - kind: key_bottom
+    t_s: 0.008
+    speed_mm_s: 195.5521
+  release:
+  - kind: damper_touch
+    t_s: 0.0
+  - kind: key_rest
+    t_s: 0.073
+    speed_mm_s: 79.7191
+- force_gf: 300
+  velocity_m_s: 1.7873
+  press:
+  - kind: damper_lift
+    t_s: -0.008
+  - kind: hammer_strike
+    t_s: 0.0
+    velocity: 1.7873
+  - kind: key_bottom
+    t_s: 0.006
+    speed_mm_s: 333.8158
+  release:
+  - kind: damper_touch
+    t_s: 0.0
+  - kind: key_rest
+    t_s: 0.073
+    speed_mm_s: 80.4881
+- force_gf: 400
+  velocity_m_s: 2.1481
+  press:
+  - kind: damper_lift
+    t_s: -0.007
+  - kind: hammer_strike
+    t_s: 0.0
+    velocity: 2.1481
+  - kind: key_bottom
+    t_s: 0.006
+    speed_mm_s: 353.6416
+  release:
+  - kind: damper_touch
+    t_s: 0.0
+  - kind: key_rest
+    t_s: 0.055
+    speed_mm_s: 83.5159
+- force_gf: 600
+  velocity_m_s: 2.6429
+  press:
+  - kind: damper_lift
+    t_s: -0.005
+  - kind: hammer_strike
+    t_s: 0.0
+    velocity: 2.6429
+  - kind: key_bottom
+    t_s: 0.003
+    speed_mm_s: 472.5595
+  release:
+  - kind: damper_touch
+    t_s: 0.0
+  - kind: key_rest
+    t_s: 0.068
+    speed_mm_s: 82.094
+- force_gf: 800
+  velocity_m_s: 3.0978
+  press:
+  - kind: damper_lift
+    t_s: -0.004
+  - kind: hammer_strike
+    t_s: 0.0
+    velocity: 3.0978
+  - kind: key_bottom
+    t_s: 0.003
+    speed_mm_s: 581.0078
+  release:
+  - kind: damper_touch
+    t_s: 0.0
+  - kind: key_rest
+    t_s: 0.065
+    speed_mm_s: 83.9185
+- force_gf: 1000
+  velocity_m_s: 3.5288
+  press:
+  - kind: damper_lift
+    t_s: -0.003
+  - kind: hammer_strike
+    t_s: 0.0
+    velocity: 3.5288
+  - kind: key_bottom
+    t_s: 0.003
+    speed_mm_s: 652.6642
+  release:
+  - kind: damper_touch
+    t_s: 0.0
+  - kind: key_rest
+    t_s: 0.063
+    speed_mm_s: 86.1509

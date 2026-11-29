@@ -14,6 +14,7 @@
   --synth pa3 / pa2 / pa1 / piano_temp  比較用: PA3 の音(打弦の雑音なし)/ PA2 の音(響板なし)/
                       PA1 の音(1 音 1 弦、spec/audio/piano_pa1.yaml)/ P6・P7 の仮の音。
                       指定しなければ PA4 の音(1 音 3 本の弦 + 駒 + 響板 + 打弦の雑音 + 機構音、spec/audio/piano.yaml)
+  --preset 名前      PA5: PA4 の音に音色調整ツールのプリセット(tools/tone_presets/<名前>.yaml)を当てはめる
 操作: A = 押す(押している間だけ)、スペース = サステインペダル(押している間だけ踏む。P5)、
   ↑↓ = 押す力を 1 段ずつ(60〜1000 gf、既定 200 gf。P0 で人間が P6 の試聴から決めた)、R = 休止位置へ(ペダルの状態はそのまま。
   音は damper_touch で止まる)。
@@ -418,8 +419,9 @@ def audio_cfg(args) -> dict:
     # ピアノの音の選択。--synth pa3 で PA3 の音(打弦の雑音なし)、pa2 で PA2 の音(響板なし)、pa1 で PA1 の音、
     #   piano_temp で P6/P7 の仮の音(比較用)、それ以外(既定)は PA4 の音(src/audio/piano_unison.py + 響板 + 打弦の雑音)。
     #   --synth の既定値 "waveguide" はハプシコード用の名前なので、ピアノでは「既定 = PA4」として扱う
+    # PA5: --preset で、PA4 の音に音色調整ツールのプリセット(src/audio/piano_preset.py)を当てはめる
     return dict(mute=args.mute, blocksize=args.blocksize, latency=args.latency, audio=args.audio,
-                synth=getattr(args, "synth", "") or "")
+                synth=getattr(args, "synth", "") or "", preset=getattr(args, "preset", None))
 
 
 def start_audio(cfg: dict):
@@ -437,6 +439,9 @@ def start_audio(cfg: dict):
     lat = lat if lat in ("low", "high") else float(lat)
     cls = AudioProcess if cfg["audio"] == "process" else AudioThread
     name = cfg.get("synth")
+    preset = cfg.get("preset")
+    if preset and name in ("piano_temp", "temp", "pa1", "pa2", "pa3"):
+        raise SystemExit("--preset は PA4 の音(--synth を指定しない)にだけ使える")
     if name in ("piano_temp", "temp"):
         params, label = load_piano_temp_params()[0], "piano_temp (P6/P7 の仮の音)"
     elif name == "pa1":
@@ -445,6 +450,9 @@ def start_audio(cfg: dict):
         params, label = load_unison_params(pa2=True)[0], "pa2 (1 音 3 本の弦 + 駒、響板なし)"
     elif name == "pa3":
         params, label = load_unison_params(pa3=True)[0], "pa3 (1 音 3 本の弦 + 駒 + 響板)"
+    elif preset:
+        from src.audio.piano_preset import load_with_preset
+        params, label = load_with_preset(preset), f"pa4 + preset {preset}"
     else:
         params, label = load_unison_params()[0], "pa4 (1 音 3 本の弦 + 駒 + 響板 + 打弦の雑音 + 機構音)"
     audio = cls(params, blocksize=cfg["blocksize"] or DEFAULT_BLOCKSIZE, latency=lat)

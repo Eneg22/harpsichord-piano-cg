@@ -1,0 +1,22 @@
+# 音色調整ツール(tools/tone_tuner.py --instrument piano)のプリセット。spec ではない(人間が決めてから spec に反映する)。
+# 値は PA4 の spec からの倍率・差(src/audio/piano_preset.py の KNOBS)
+name: piano_human_v1
+instrument: piano
+saved: 2026-11-29 12:09
+note: C4
+force_gf: 1000.0
+params:
+  felt_K_scale: 1.7
+  felt_p: 2.65
+  hammer_mass_scale: 1.05
+  contact_pos: 0.12
+  soundboard_strength: 0.55
+  detune_scale: 1.2
+  T60_scale: 1.0
+  strike_noise_db: 2.0
+  key_bottom_db: 0.0
+  master_db: 0.0
+measured:
+  centroid_0_1s_hz: 966
+  rms_1s_dbfs: -37.6
+  peak_dbfs: -21.5

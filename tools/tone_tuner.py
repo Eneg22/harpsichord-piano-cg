@@ -1,6 +1,8 @@
 """音色調整ツール: スライダーで音色のパラメータを動かし、その場で 1 音を合成して参照音と聞き比べる。
 
 実行:  .venv/bin/python tools/tone_tuner.py [--note C4|E4|G4|C5] [--preset 名前]
+       ピアノ(PA5): .venv/bin/python tools/tone_tuner.py --instrument piano [--note C4|D#4|F#4|A4|C5] [--force 200]
+                    [--preset 名前](tools/tone_tuner_piano.py。使い方は docs/tone_tuner.md)
 操作:  スライダーを動かす → 「合成 ▶」(またはスペースキー)で合成して鳴らす。「参照 ▶」(または r キー)で参照音。
        音の切り替え(左下)、4' のあり/なし(チェック)、プリセットの保存・読み込み(名前の欄 + ボタン)。
        画面右下に、鳴らした音と参照音の数値(明るさ・偶数倍音と奇数倍音の差・帯域ごとのエネルギー)を出す。
@@ -404,9 +406,22 @@ class Tuner:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--note", choices=list(NOTES), default="C4")
+    # PA5: 楽器の選択。既定はハプシコード(今までの動作のまま)。piano は tools/tone_tuner_piano.py
+    ap.add_argument("--instrument", choices=["harpsichord", "piano"], default="harpsichord")
+    ap.add_argument("--note", default=None, help="ハプシコード: C4 E4 G4 C5 / ピアノ: C4 D#4 F#4 A4 C5(既定 C4)")
+    ap.add_argument("--force", type=int, default=200, help="ピアノだけ: 押す力 gf(tools/piano_strike_table.yaml の値)")
     ap.add_argument("--preset", default=None, help="tools/tone_presets/<名前>.yaml を読んで始める")
     args = ap.parse_args()
+    if args.instrument == "piano":
+        from tone_tuner_piano import NOTES as PIANO_NOTES, main_piano
+        if args.note is not None and args.note not in PIANO_NOTES:
+            ap.error(f"--note は {list(PIANO_NOTES)} のどれか")
+        main_piano(args.note, args.force, args.preset)
+        return
+    if args.note is None:
+        args.note = "C4"
+    elif args.note not in NOTES:
+        ap.error(f"--note は {list(NOTES)} のどれか")
     Tuner(args.note, args.preset)
     plt.show()
 
