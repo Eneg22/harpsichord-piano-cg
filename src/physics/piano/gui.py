@@ -1,5 +1,5 @@
 """P6 GUI: ピアノの鍵 1 本 + アクション(エスケープメント + バックチェック + レペティションレバー)+ ダンパー + 弦(C4、A キー)
-+ サステインペダル(スペースキー)。P6: イベント層(src/events/piano_events.py)を通し、音声のプロセスで仮の音を鳴らす
++ サステインペダル(Option キー。B1 でスペースから変えた)。P6: イベント層(src/events/piano_events.py)を通し、音声のプロセスで仮の音を鳴らす
 (src/audio/piano_temp.py)。物理は P5 のまま(stage "p5")。
 
 実行:  .venv/bin/python -m src.physics.keyboard_gui --instrument piano [--single-process] [--seconds N] [--speed 1.0]
@@ -16,7 +16,7 @@
                       指定しなければ PA6 の音(PA4 の音 = 1 音 3 本の弦 + 駒 + 響板 + 打弦の雑音 + 機構音 に、人間が決めた
                       音色 piano_human_v1 を当てはめ、全体の音量を −14 LUFS に合わせてリミッターを通す)
   --preset 名前      PA5/PA6: 音色のプリセット(tools/tone_presets/<名前>.yaml)。既定 piano_human_v1。pa4 で PA4 の音色
-操作: A = 押す(押している間だけ)、スペース = サステインペダル(押している間だけ踏む。P5)、
+操作: A = 押す(押している間だけ)、Option(⌥)= サステインペダル(押している間だけ踏む。P5、B1 でスペースから変えた)、
   ↑↓ = 押す力を 1 段ずつ(60〜1000 gf、既定 200 gf。P0 で人間が P6 の試聴から決めた)、R = 休止位置へ(ペダルの状態はそのまま。
   音は damper_touch で止まる)。
   P5: 鍵を押すと、沈みの半分あたりで鍵の後端がダンパーのアンダーレバー(赤)を押し上げ、頭が弦から離れる。
@@ -340,13 +340,13 @@ def auto_down(t: float) -> bool:
 
 
 def banner(force_gf: float, mode: str) -> str:
-    return (f"piano P6 (P0 physics): A = C4 (hold to press) | SPACE = sustain pedal (hold) | ↑↓ force {FORCE_LEVELS_GF[0]}..{FORCE_LEVELS_GF[-1]} gf "
+    return (f"piano P6 (P0 physics): A = C4 (hold to press) | OPTION = sustain pedal (hold) | ↑↓ force {FORCE_LEVELS_GF[0]}..{FORCE_LEVELS_GF[-1]} gf "
             f"(now {force_gf:.0f}) | R reset  [{mode}; strikes are printed below]\n"
             f"  note (P4b): while the key is held, the hammer is caught by the backcheck (magenta), or on soft blows held by "
             f"the repetition lever (blue) about 3 mm below the string. After release the lever lifts the hammer, the jack "
             f"returns under the knuckle, and the key can be played again without R.\n"
             f"  note (P5): the damper (red) leaves the string at about half key dip and falls back on release. "
-            f"With SPACE held, the lift rail (light grey) keeps the damper up.")
+            f"With OPTION held, the lift rail (light grey) keeps the damper up.")
 
 
 # ====================================================================== 3 プロセス(物理の子プロセス)

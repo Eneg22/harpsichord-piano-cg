@@ -314,3 +314,15 @@ H1 の GUI で「スペースを押してから鍵が動くまで 0.2〜0.3 秒�
   getCameraImage(ER_BULLET_HARDWARE_OPENGL)で撮れる(tests/k2_views.py)。
 - **同じプロセスで DIRECT 接続を開いたまま GUI 接続を開くと、GUI での createMultiBody が進まなくなった**(40 秒以上止まる)。DIRECT を閉じてから
   GUI を開くと普通に進む。GUI の起動(3 プロセス)は物理が別プロセスなので当たらない。
+
+## 23. 和音とペダルの入力(B1)で分かったこと
+- **Option(⌥)は B3G_ALT(65308)で届く。** 押した瞬間 3(TRIG|DOWN)、押している間 1(DOWN)、離した瞬間 4(REL)。
+  Option 中も英字は小文字のコードで届く(E・U などの Option のデッドキーでも 101・117)。CGEvent で GUI の窓に送って確かめた。
+- **押している間のキーは、毎回の取得に KEY_IS_DOWN で入る。** dual_gui と同じ窓・模型・2 ms おきの読み取りで、Option と 4 つの英字を
+  押したまま約 330〜430 回読んで、入らなかった回は 0(CGEvent と osascript の打鍵で確かめた。実機の打鍵では未確認)。
+  K2 の「Shift の押している間の通知は約 90 ms おき」とは合わない(条件の違いは未確認)。
+- そこで離した通知の安全網は、「押しているはずのキーが KEY_IS_DOWN / TRIG のないまま 0.3 秒続いたら離す」にした
+  (src/input/pc_keyboard.py の MISSING_RELEASE_S)。安全網で離したコマンドは source = "pc-safety"。
+- 注意: OS がそもそも「離した」を pybullet に届けなかった場合は、pybullet 側も KEY_IS_DOWN のままになるので、この安全網では直らない。
+- 同時押しの限界(ロールオーバー)はキーボードの機械の限界で、ソフトでは直せない(スペース + F・A・C で A しか出ない機種がある)。
+  ペダルを修飾キーの Option にしたのはそのため。

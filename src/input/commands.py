@@ -84,7 +84,7 @@ class PedalAction(str, Enum):
 
 @dataclass(frozen=True, slots=True)
 class PedalCommand:
-    """ペダルを踏む / 離す。入力元(PC キーボードのスペース、将来の MIDI の CC64)はこの形にする。
+    """ペダルを踏む / 離す。入力元(PC キーボードの Option(B1 でスペースから変えた)、将来の MIDI の CC64)はこの形にする。
     今はオンとオフだけ(半分だけ踏む「ハーフペダル」は扱わない)。"""
     action: PedalAction
     pedal: str = "sustain"       # ペダルの種類(今はサステインだけ)

@@ -8,7 +8,7 @@
   --view      front(既定)= 手前の上から鍵盤全体 / side = 横から(アクションの動き。C4 が手前)
   --auto      キーの代わりに決まった弾き方(ハプシコードの keyboard_gui.auto_down と同じ: scale / chord / gliss)
 操作: A W S E D F T G Y H U J K = C4 C#4 D4 D#4 E4 F4 F#4 G4 G#4 A4 A#4 B4 C5(押している間だけ押す)、
-  スペース = サステインペダル(押している間だけ踏む)、↑↓ = 押す力(全鍵共通。60〜1000 gf、既定 200 gf)、R = 全鍵を休止位置へ。
+  Option(⌥)= サステインペダル(押している間だけ踏む。B1 でスペースから変えた)、↑↓ = 押す力(全鍵共通。60〜1000 gf、既定 200 gf)、R = 全鍵を休止位置へ。
 ターミナル: 打弦ごとに 1 行(音名・速さ・押してからの時間)。10 Hz で状態の行(押している鍵・押す力・ペダル・打弦の数・
   鳴っている音の数・アンダーラン・1 ステップの計算時間・遅れ)。
 終了時: tests/output/p7/gui_summary.txt(鍵ごとの押した回数とイベントの数、計算時間、音声、遅れの内訳)、gui_events.csv。
@@ -208,7 +208,7 @@ class KeyboardSession:
 
 
 def banner(force_gf: float, mode: str) -> str:
-    return (f"piano P7 (13 keys C4..C5): A W S E D F T G Y H U J K = C4..C5 (hold to press) | SPACE = sustain pedal (hold) | "
+    return (f"piano P7 (13 keys C4..C5): A W S E D F T G Y H U J K = C4..C5 (hold to press) | OPTION = sustain pedal (hold) | "
             f"↑↓ force {FORCE_LEVELS_GF[0]}..{FORCE_LEVELS_GF[-1]} gf (now {force_gf:.0f}) | R reset all keys  "
             f"[{mode}]")
 

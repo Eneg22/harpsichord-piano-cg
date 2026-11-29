@@ -66,7 +66,7 @@ class HarpsichordPart:
         return ok
 
     def apply_pedal(self, cmd: PedalCommand) -> bool:
-        return False      # ハプシコードにペダルはない(スペースは何もしない)
+        return False      # ハプシコードにペダルはない(Option は何もしない)
 
     def release_all(self) -> None:
         self.ki.release_all(source="switch")

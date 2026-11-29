@@ -7,7 +7,7 @@
   --no-switch    K1 の前の動作(1 つの楽器だけ。--instrument で選ぶ)。--single-process も切り替えなし(下の説明)
 操作: Tab = 楽器を切り替える(押すたびにハプシコード ⇔ ピアノ)。A〜K = 鍵(両方の楽器で同じ割り当て)、
   ↑↓ = 押す力(楽器ごとに持つ。ハプシコード 10〜200 gf・既定 50 gf、ピアノ 60〜1000 gf・既定 200 gf)、
-  スペース = サステインペダル(ピアノだけ。ハプシコードでは何もしない)、R = 選んでいる楽器を休止位置へ。
+  Option(⌥)= サステインペダル(ピアノだけ。B1 でスペースから変えた。ハプシコードでは何もしない)、R = 選んでいる楽器を休止位置へ。
   切り替えると、押したままの鍵とペダルはすべて離した扱いになる(押し直すと、新しい楽器が鳴る)。
 
 プロセス(ハプシコード・ピアノの GUI と同じ 3 つ):
@@ -323,7 +323,7 @@ def render_main(args) -> None:
     print("K2: 1 2 3 = camera (front / side / back-diagonal) | SHIFT+TAB = 13 keys <-> 1 key (C4 only)", flush=True)
     print(f"K1: Tab = switch harpsichord <-> piano (now {active}) | A W S E D F T G Y H U J K = C4..C5 | "
           f"↑↓ force (per instrument: harpsichord {FORCE_MIN_GF:.0f}..{FORCE_MAX_GF:.0f} gf, piano 60..1000 gf) | "
-          f"SPACE = sustain (piano only) | R = reset selected instrument  [split: render + physics + audio]", flush=True)
+          f"OPTION = sustain (piano only) | R = reset selected instrument  [split: render + physics + audio]", flush=True)
     frame_dt = 1.0 / RENDER_HZ
     auto_prev: set[int] = set()
     cam_us: list[float] = []
