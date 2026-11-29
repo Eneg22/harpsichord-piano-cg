@@ -431,14 +431,22 @@ def start_audio(cfg: dict):
     --synth pa1 で PA1 の音(spec/audio/piano_pa1.yaml)、--synth piano_temp で P6/P7 の仮の音(spec/audio/piano_temp.yaml)。"""
     if cfg["mute"]:
         return None
-    from src.audio.piano import load_piano_params
-    from src.audio.piano_temp import load_piano_temp_params
-    from src.audio.piano_unison import load_unison_params
     from src.audio.process import AudioProcess, AudioThread
     from src.audio.stream import DEFAULT_BLOCKSIZE, DEFAULT_LATENCY
     lat = cfg["latency"] or DEFAULT_LATENCY
     lat = lat if lat in ("low", "high") else float(lat)
     cls = AudioProcess if cfg["audio"] == "process" else AudioThread
+    params, label = piano_synth_params(cfg)
+    audio = cls(params, blocksize=cfg["blocksize"] or DEFAULT_BLOCKSIZE, latency=lat)
+    print(audio.describe() + "  synth: " + label, flush=True)
+    return audio
+
+
+def piano_synth_params(cfg: dict):
+    """(ピアノの音源のパラメータ, 表示用の名前)。K1: 楽器の切り替え(src/physics/dual_gui.py)でも使うので start_audio から分けた。"""
+    from src.audio.piano import load_piano_params
+    from src.audio.piano_temp import load_piano_temp_params
+    from src.audio.piano_unison import load_unison_params
     name = cfg.get("synth")
     preset = cfg.get("preset")
     if preset and name in ("piano_temp", "temp", "pa1", "pa2", "pa3"):
@@ -456,9 +464,7 @@ def start_audio(cfg: dict):
         from src.audio.piano_preset import DEFAULT_PRESET, load_with_preset
         params = load_with_preset(preset)
         label = f"pa6 (preset {preset or DEFAULT_PRESET}、全体の音量 {params.master_gain_db:+.1f} dB + リミッター)"
-    audio = cls(params, blocksize=cfg["blocksize"] or DEFAULT_BLOCKSIZE, latency=lat)
-    print(audio.describe() + "  synth: " + label, flush=True)
-    return audio
+    return params, label
 
 
 def setup_gui(args):

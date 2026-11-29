@@ -351,3 +351,23 @@ four_foot:
     assumed: false  # 設計上の値: 4' の弦の損失フィルタの半分の次数(8' は decay.loss_fir_half_order_count = 32)。
                     # C6 の 1 周期(約 46 サンプル)に 65 タップの FIR が収まらず、A#5〜C6 の T60 が 0.02 s になった。
                     # 8 / 12 / 16 を比べ、16 で 13 本すべての T60 が目標に合う(第 1〜10 倍音で ±20% 以内。周波数は ±3 セント以内)
+
+output:
+  # K1: 出力の全体の音量とリミッター(src/audio/waveguide.py の WaveguideSynth.render の最後。ピアノの PA6 と同じ作り)。
+  # 演奏の既定(--synth waveguide = load_waveguide_params(k1=True))だけに入る。音色(human_v1 の値)は変えない。
+  # k1=False の読み込み(テスト・評価・音色調整ツール・--synth 8ft / a4 など)は K1 の前の出力のまま
+  master_gain_db:
+    value: 6.6
+    assumed: true   # C4〜C5 の 13 音の音階(1 音 0.5 s、既定の押す力 50 gf、物理のイベント)の integrated loudness
+                    # (BS.1770、src/audio/loudness.py)をピアノ(PA6)と同じ −24 LUFS にする値(analysis/k1_loudness.py --fit で +6.57)。
+                    # 0 dB では −30.6 LUFS・ピーク −16.9 dBFS。弦の音量は押す力で変わらないので、押す力によらずほぼ同じ
+  limiter:
+    ceiling_db:
+      value: -1.0
+      assumed: false  # 指示の値(ピアノと同じ −1 dBFS)
+    lookahead_s:
+      value: 0.001
+      assumed: true   # ピアノと同じ 1 ms(spec/audio/piano.yaml の output.limiter)
+    release_s:
+      value: 0.2
+      assumed: true   # ピアノと同じ 0.2 s

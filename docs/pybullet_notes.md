@@ -294,3 +294,12 @@ H1 の GUI で「スペースを押してから鍵が動くまで 0.2〜0.3 秒�
 - **見た目の部品を後から消すときは p.removeBody。** 物体の番号は詰め直されないので、ほかの物体の番号は変わらない(13 本のダンパーの短い
   リフトレールを消して 1 本にした)。
 - 横から見る視点: resetDebugVisualizerCamera の yaw 0 は目の位置が −y、yaw 180 は +y(computeViewMatrixFromYawPitchRoll の逆行列で確かめた)。
+
+## 21. 2 つの楽器の切り替え(K1)で分かったこと
+- **1 つのプロセスに DIRECT 接続を 2 つ持てる。** stepSimulation は接続ごとなので、選んでいる楽器の接続だけを進めれば、もう一方は計算しない
+  (切り替えは数十 µs)。ハプシコード・ピアノのコードはすべて physicsClientId を渡しているので、接続の順番を入れ替えても同じイベントが出た。
+- **Tab は getKeyboardEvents に文字コード 9 で届く**(B3G_ の定数はない)。COV_ENABLE_KEYBOARD_SHORTCUTS を切っていれば、PyBullet は Tab に何も割り当てない。
+  osascript(System Events の key code 48)で GUI の窓に送って確かめた。osascript の打鍵は押して離すまでが 1 回の取得の中に入る(フラグ 6)。
+- **描画で 2 つの模型を離して置く:** 組み立てたあとに、その楽器の物体をすべて resetBasePositionAndOrientation でずらす(固定の土台でも動く)。
+  関節は resetJointState で写すので動きは同じ。ピアノを y に −2 m ずらすと、どちらのカメラ(前・横)からも、もう一方は画面に入らない
+  (DIRECT の getCameraImage の物体ごとのマスクで、視野 60°・90° とも 0 画素)。切り替えはカメラを 1 回動かすだけ(約 5 µs)。

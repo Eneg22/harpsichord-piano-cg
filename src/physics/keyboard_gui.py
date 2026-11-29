@@ -4,7 +4,9 @@
                                                    [--log-keys] [--auto scale|chord|gliss] [--view front|side]
                                                    [--single-process] [--instrument harpsichord|piano]
                                                    [--preset 名前](ピアノだけ。音色のプリセット。既定 piano_human_v1、pa4 で PA4 の音色)
-  既定は「描画と物理を別プロセス」(src/physics/keyboard_split.py。H6 の対策案1)。
+  K1: 既定は、演奏中に Tab でハプシコード ⇔ ピアノを切り替える(src/physics/dual_gui.py)。--instrument = 起動したときの楽器。
+      --no-switch で K1 の前の動作(1 つの楽器だけ。下の説明はその動作)。--single-process は切り替えなし。
+  切り替えなしの既定は「描画と物理を別プロセス」(src/physics/keyboard_split.py。H6 の対策案1)。
   --single-process  比較用: 今までの 1 プロセスの GUI(GUI 接続で物理も進める)
   --speed     実時間に対する進み方の倍率(0.1 なら 10 倍のスローモーション)。物理の 1 ステップは変えず、待ち時間だけ延ばす
   --seconds   実時間で N 秒たったら自動終了(動作確認用)
@@ -77,13 +79,20 @@ def main() -> None:
     ap.add_argument("--view", choices=["front", "side"], default="front")
     ap.add_argument("--single-process", action="store_true")
     # P1: 楽器の選択。既定はハプシコード(今までの動作のまま)。piano は src/physics/piano/gui.py(同じ 3 プロセス構成)
+    # K1: 既定は 2 つの楽器を演奏中に Tab で切り替える(src/physics/dual_gui.py)。--instrument は起動したときに選んでいる楽器
     ap.add_argument("--instrument", choices=["harpsichord", "piano"], default="harpsichord")
     # PA5: ピアノの音色のプリセット(tools/tone_presets/<名前>.yaml、音色調整ツールで保存したもの)。指定しなければ PA4 の音
     ap.add_argument("--preset", default=None)
+    # K1: 切り替えなし(K1 の前の動作。--instrument の楽器だけ)。--single-process も切り替えなし(dual_gui.py の説明)
+    ap.add_argument("--no-switch", action="store_true")
+    ap.add_argument("--auto-switch", type=float, default=None)   # K1: S 秒ごとに切り替える(測定用)
     args = ap.parse_args()
     if not args.speed > 0:
         ap.error("--speed は正の数")
-    if args.preset and args.instrument != "piano":
+    switching = not (args.single_process or args.no_switch)
+    if args.auto_switch is not None and (not switching or not args.auto_switch > 0):
+        ap.error("--auto-switch は正の数で、切り替えあり(--single-process・--no-switch なし)のときだけ")
+    if args.preset and args.instrument != "piano" and not switching:
         ap.error("--preset はピアノ(--instrument piano)だけ")   # ハプシコードの動作は変えない
     if args.preset:
         # 物理・音声のプロセスを起動する前に確かめる(見つからないときに子プロセスの Traceback にしない)
@@ -91,6 +100,10 @@ def main() -> None:
         msg = check_preset(args.preset)
         if msg:
             ap.error(msg)
+    if switching:
+        from .dual_gui import main_dual
+        main_dual(args)
+        return
     if args.instrument == "piano":
         from .piano.gui import main_piano
         main_piano(args)

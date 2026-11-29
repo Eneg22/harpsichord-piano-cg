@@ -16,7 +16,7 @@ SYNTH_NAMES = ("waveguide", "8ft", "a4", "a5", "a3", "a2", "a1", "toy")
 
 def load_synth_params(name: str = "waveguide") -> VoiceParams | WaveguideParams:
     if name == "waveguide":
-        return load_waveguide_params()[0]
+        return load_waveguide_params(k1=True)[0]            # K1: 全体の音量 + リミッター(ピアノと大きさをそろえる)
     if name == "8ft":
         return load_waveguide_params(**NO_4FT_OVERRIDE)[0]     # 4' を外す(聞き比べ用)
     if name == "a4":
@@ -36,10 +36,14 @@ def load_synth_params(name: str = "waveguide") -> VoiceParams | WaveguideParams:
 
 def make_synth(fs: float, params):
     """パラメータの型で音源を選ぶ。P6: PianoTempParams ならピアノの仮の音(src/audio/piano_temp.py)。
-    PA1: PianoParams ならピアノの音(src/audio/piano.py)。PA2: UnisonParams なら 1 音 3 本の弦(src/audio/piano_unison.py)。"""
+    PA1: PianoParams ならピアノの音(src/audio/piano.py)。PA2: UnisonParams なら 1 音 3 本の弦(src/audio/piano_unison.py)。
+    K1: DualParams ならハプシコードとピアノの 2 つ(src/audio/dual.py)。"""
+    from .dual import DualParams, DualSynth
     from .piano import PianoParams, PianoSynth
     from .piano_temp import PianoTempParams, PianoTempSynth
     from .piano_unison import UnisonParams, UnisonSynth
+    if isinstance(params, DualParams):           # K1: ハプシコードとピアノを 1 つの出力に(src/audio/dual.py)
+        return DualSynth(fs, params)
     if isinstance(params, UnisonParams):         # PA2: 1 音 3 本の弦 + 駒
         return UnisonSynth(fs, params)
     if isinstance(params, PianoParams):          # PA1: ピアノの音(ハンマーと弦のやり取り。src/audio/piano.py)

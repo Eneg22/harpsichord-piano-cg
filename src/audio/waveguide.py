@@ -68,6 +68,7 @@ from numba import njit
 from scipy.optimize import minimize_scalar
 from scipy.signal import butter, lfilter, sosfilt
 
+from src.audio.limiter import Limiter, LimiterParams
 from src.audio.mechanism import MechanismParams, MechanismSource, MechSound
 from src.audio.soundboard import Soundboard, SoundboardParams
 from src.events.types import Event, EventKind
@@ -140,6 +141,10 @@ class WaveguideParams:
     low_partial_db: float = 0.0        # 8' の低い倍音(第 1〜3)の強さ。励振に低域シェルフ(下の _low_shelf)をかける
     T60_hf_knee: float = 0.0      # A3: これより上の倍音の T60 を (f/knee)^hf_exp 倍にする(0 = 補正なし = A1/A2)
     T60_hf_exp: float = 0.0
+    # K1: 出力の全体の音量とリミッター(ピアノの PA6 と同じ作り)。既定は 0 dB・無効 = K1 の前の音のまま。
+    #   load_waveguide_params(k1=True)(= 演奏の既定 --synth waveguide)で spec の output を使う。音色は変えない
+    master_gain_db: float = 0.0
+    limiter: LimiterParams = LimiterParams()
 
     @property
     def damper_release(self) -> float:
@@ -160,8 +165,11 @@ class WaveguideParams:
         return T
 
 
-def load_waveguide_params(path: str | Path = WAVEGUIDE_SPEC, **override) -> tuple[WaveguideParams, list[str]]:
-    """override で一部を差し替える(聞き比べ用: beta=0.08, dispersion=False など)。"""
+def load_waveguide_params(path: str | Path = WAVEGUIDE_SPEC, k1: bool = False,
+                          **override) -> tuple[WaveguideParams, list[str]]:
+    """override で一部を差し替える(聞き比べ用: beta=0.08, dispersion=False など)。
+    k1=True で K1 の出力(spec の output: 全体の音量 + リミッター。ピアノと聞こえの大きさをそろえる)を使う。
+    既定(False)は K1 の前の出力のまま(テスト・評価・音色調整ツールの値を変えないため)。"""
     si, assumed = load_spec(path)
     pt, ih, dc, pl, dm, vo = si["pitch"], si["inharmonicity"], si["decay"], si["pluck"], si["damper"], si["voice"]
     p = WaveguideParams(
@@ -214,6 +222,10 @@ def load_waveguide_params(path: str | Path = WAVEGUIDE_SPEC, **override) -> tupl
                     four_ft_T60_scale=ff.get("T60_scale", 1.0))
         if ff["enabled"]:
             p = replace(p, four_ft_db=ff["level"])
+    out = si.get("output")
+    if k1 and out is not None:
+        from src.audio.piano_unison import limiter_params   # ピアノと同じ読み方(上限・先読み・戻り)
+        p = replace(p, master_gain_db=float(out["master_gain"]), limiter=limiter_params(out.get("limiter")))
     return replace(p, **override), assumed
 
 
@@ -669,7 +681,11 @@ class WaveguideSynth:
         # 4' の弦(試作。既定では作らない)
         if params.four_ft_db is not None:
             self.body_sources.append(FourFootRank(self.fs, params))
+        # K1: 全体の音量とリミッター(既定は 1 倍・無効 = 何もしない)
+        self.master = 10.0 ** (params.master_gain_db / 20.0)
+        self.limiter = Limiter(self.fs, params.limiter)
         self.render(16)   # numba のコンパイル(初回だけ)をここで済ませる。コールバックの中でコンパイルさせない
+        self.limiter.reset_stats()
 
     # ------------------------------------------------------------------ イベント(状態を書き換えるだけ)
     def handle(self, ev: Event) -> None:
@@ -709,6 +725,9 @@ class WaveguideSynth:
         for src in self.body_sources:
             src.render_into(out)
         self.soundboard.process(out)
+        if self.master != 1.0:
+            out *= self.master             # K1: 全体の音量(ピアノと聞こえの大きさをそろえる)
+        self.limiter.process(out)          # K1: 上限を超える瞬間だけ下げる(ピアノと同じ。無効なら何もしない)
         return np.clip(out, -1.0, 1.0).astype(np.float32)
 
 
@@ -728,7 +747,8 @@ class FourFootRank:
                      beta=p8.four_ft_beta if p8.four_ft_beta is not None else p8.beta,
                      T60_1k=p8.T60_1k * p8.four_ft_T60_scale, fast_T60=p8.fast_T60 * p8.four_ft_T60_scale,
                      low_partial_db=0.0,
-                     soundboard=SoundboardParams(), mech=MechanismParams(), four_ft_db=None)
+                     soundboard=SoundboardParams(), mech=MechanismParams(), four_ft_db=None,
+                     master_gain_db=0.0, limiter=LimiterParams())   # 全体の音量・リミッターは 8' の側で 1 回だけ
         self.syn = WaveguideSynth(fs, p4)
 
     def handle(self, ev: Event) -> None:
