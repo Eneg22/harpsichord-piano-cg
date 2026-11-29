@@ -50,10 +50,11 @@ OFF_RELEASES = 2.0     # damper_touch + damper_release × これ 以降を「止
                        #   ゆっくり止まり 85 ms で −30 dB、150 ms で −83 dB(C2 の測定)。そこで 2 倍(170 ms)待つ
 OFF_PEAK = 1e-4        # その区間のピークがこれ未満なら「十分小さい」(−80 dBFS。止める前の 約 0.09 から −59 dB)
 EXC_MARGIN_S = 0.005   # 区間の終わり: 次の pluck、または「その pluck の励振を足し終わる時刻 − これ」の早い方(下の注意)
-# 注意(C2 で見つけた、既定の音の前からの性質。音は変えていない): 弾き始めの励振(A3 の modal)は 8' が 0.511 s、4' が 0.461 s の
-#   長さで打ち切られ、4' は終わりで約 0.5 の値が残ったまま切れる。その段差が、発音の約 0.46 s 後に小さな音(C4 で 約 0.029、
-#   弾いた直後のピークの −17 dB)になる。ダンパーが上がっていれば鳴っている音に隠れるが、短く弾いて止めたあとに聞こえる。
-#   そこで「止まる」の判定は励振を足し終わる前までにし、終わりの音は test_no_click_at_end_of_excitation(xfail)に分けた。
+# 注意(C2 の 1 回目で見つけ、2 回目で直した): 弾き始めの励振は 8' が 0.511 s、4' が 0.461 s の長さで、4' は終わりで約 0.5 の値
+#   (こすれ音を弦の中に入れる形の、雑音の積分の残り)が残ったまま切れていた。その段差が、発音の約 0.46 s 後に小さな音
+#   (C4 で 約 0.029、弾いた直後のピークの −17 dB)になっていた。2 回目で、残りの値から 0 へ 0.1 s でなめらかに下げる部分を
+#   後ろに足した(src/audio/waveguide.py の _fade_tail。8'・4' とも。励振の長さは 4' 0.561 s、8' 0.611 s になる)。
+#   「止まる」の判定は励振を足し終わる前まで、励振を足し終わったあとは test_no_click_at_end_of_excitation で分けて確かめる。
 
 
 def run_cycles(n_cycles: int = N_CYCLES, period_s: float | None = None):
@@ -180,7 +181,7 @@ def run_all():
         f">= {ON_PEAK_RATIO * a['on_ref']:.3f}; min {a['on_peak'].min():.4f})",
         f"sound off: {int(a['off_ok'].sum())}/{len(a['off_ok'])} (peak from touch+{a['off_after']*1e3:.0f} ms "
         f"to min(next pluck, pluck+{(a['exc_end'] - EXC_MARGIN_S)*1e3:.0f} ms) < {OFF_PEAK:g}; max {a['off_peak'].max():.2e})",
-        f"after the excitation ends (to next pluck): max {a['tail_peak'].max():.2e} (known click at the end of the 4' excitation)",
+        f"after the excitation ends (to next pluck): max {a['tail_peak'].max():.2e} (C2: was the click at the end of the 4' excitation)",
         f"physics delay press->pluck (sim): {a['phys_delay'].mean()*1e3:.1f} ms "
         f"({a['phys_delay'].min()*1e3:.0f}..{a['phys_delay'].max()*1e3:.0f})",
         f"wav peak {a['peak']:.3f}, max sample step {a['max_step']:.4f}",
@@ -228,9 +229,8 @@ def test_sound_stops_after_damper_touch(result):
     assert len(a["off_ok"]) == N_CYCLES and a["off_ok"].all(), a["off_peak"].max()
 
 
-@pytest.mark.xfail(strict=True, reason="既定の音の前からの性質: 4' の励振の終わり(発音の約 0.46 s 後)の段差が小さな音になる"
-                                       "(上の注意。C2 では音を変えない)。直したらこの印を外す")
 def test_no_click_at_end_of_excitation(result):
+    """C2(2 回目)で直した: 4' の励振の終わりの段差を、なめらかに 0 へ下げる(waveguide.py の _fade_tail)。"""
     _, a = result
     assert a["tail_peak"].max() < OFF_PEAK, a["tail_peak"].max()
 

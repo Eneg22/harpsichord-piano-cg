@@ -36,7 +36,7 @@ H1 の GUI で「スペースを押してから鍵が動くまで 0.2〜0.3 秒�
 - 代わりに CPU を使う: GUI 実行中のプロセス全体で約 1.5〜1.7 コア(描画スレッドを含む)。
 
 ## 計測の道具
-- `src/physics/key_gui.py --log` … 毎ループの入力・力・角度・時刻を `tests/output/key_gui_input_log_*.csv` に記録する。
+- `src/physics/key_gui.py --log`〔C2 で削除。Git の履歴に残る〕 … 毎ループの入力・力・角度・時刻を `tests/output/key_gui_input_log_*.csv` に記録する。
 - `tests/key_gui_latency.py〔C1 で削除。Git の履歴に残る〕 <csv>` … 押下ごとの遅れ、ループが止まった回数と長さ、実時間とのずれを集計する。
 
 ## 4. GUI の標準キーボードショートカットを無効にする
@@ -122,7 +122,8 @@ H1 の GUI で「スペースを押してから鍵が動くまで 0.2〜0.3 秒�
 
 ## 11. 描画と物理を別プロセスに分ける(H6 対策案1)
 - 構成: 描画(起動したプロセス、GUI 接続、stepSimulation なし)/ 物理(spawn の子、DIRECT 接続、1 ms ごと)/ 音声(物理の子)。
-  実装は `src/physics/keyboard_split.py`、姿勢の受け渡しは `src/physics/pose_share.py`。
+  実装は `src/physics/keyboard_split.py`〔C2 で削除。今は楽器の切り替え `src/physics/dual_gui.py` が同じ構成〕、
+  姿勢の受け渡しは `src/physics/pose_share.py`、実時間の待ちは `src/physics/realtime.py`。
 - macOS の GUI(Cocoa)はプロセスのメインスレッドでしか動かないので、起動したプロセスを描画にした。
 - 描画の模型は同じ `build_keyboard` で作り、関節の位置だけを `resetJointState` / `resetJointStatesMultiDof` で写す。
   body の番号は接続ごとに付くので、番号ではなく「鍵の順 × 関節の順」で対応させる。

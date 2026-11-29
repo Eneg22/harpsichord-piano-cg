@@ -288,7 +288,8 @@ def results():
 
 # ---------------------------------------------------------------------- 配置(左右の向き)
 def front_camera_screen_x(points) -> list[float]:
-    """GUI の既定カメラ(keyboard_gui.set_camera の front と同じ yaw −90, pitch −35)の画面の横の座標。大きいほど右。"""
+    """H6 の GUI の既定カメラ(front。yaw −90, pitch −35。C2 で消した keyboard_gui.set_camera と同じ値)の画面の横の座標。
+    大きいほど右。"""
     v = np.array(p.computeViewMatrixFromYawPitchRoll([0, 0, 0], 0.5, -90, -35, 0, 2)).reshape(4, 4).T
     return [float(v[0, :3] @ np.asarray(q) + v[0, 3]) for q in points]
 

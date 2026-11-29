@@ -273,7 +273,7 @@ def test_13_keys_step_time_chord():
 # ====================================================================== 8) 実時間 60 秒
 def realtime_run(kb, seconds: float, seed: int = 7) -> dict:
     """物理のプロセスと同じ待ち方(wait_until)。遅れ = 1 ステップの計算が終わった時刻 − 予定の時刻(負は 0)。"""
-    from src.physics.key_gui import wait_until
+    from src.physics.realtime import wait_until
     sc = make_script("random", kb.n, seconds, seed=seed)
     n_steps = int(round(seconds / kb.dt))
     lag = np.zeros(n_steps)

@@ -73,8 +73,7 @@ def test_shift_tab_toggles_single_and_survives_tab():
 
 
 def test_new_keys_do_not_collide_with_existing_ones():
-    from src.input.pc_keyboard import PEDAL_KEY
-    from src.physics.key_gui import RESET_KEY
+    from src.input.pc_keyboard import PEDAL_KEY, RESET_KEY
     from src.physics.keyboard import build_keyboard
     cid = p.connect(p.DIRECT)
     try:

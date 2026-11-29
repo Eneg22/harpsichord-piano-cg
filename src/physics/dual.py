@@ -32,11 +32,11 @@ from src.input.commands import GF, Action, KeyboardInput, KeyCommand, PedalActio
 WIND_DOWN_S = 0.3      # 切り替えたあと、前の楽器を進める時間 [s](鍵の戻り・damper_touch は離してから 0.06〜0.12 s。K1 で測った)
 PUBLISH_EVERY = 2      # 姿勢を共有メモリへ書く間隔 [ステップ](2 ms。ハプシコード・ピアノの GUI と同じ)
 SINGLE_KEY = 0         # K2: 1 鍵のときに受け付ける鍵(C4 = A)
-PIANO_DEFAULT_GF = 200.0   # ピアノの GUI の既定(src/physics/piano/gui.py の DEFAULT_FORCE_GF と同じ値)
+PIANO_DEFAULT_GF = 200.0   # ピアノの GUI の既定(人間が P6 で試聴して決めた。C2: src/physics/piano/gui.py の DEFAULT_FORCE_GF から移した)
 
 
 class HarpsichordPart:
-    """ハプシコード 13 鍵(H6 の鍵盤)。keyboard_split.physics_main の 1 ステップと同じ流れ。"""
+    """ハプシコード 13 鍵(H6 の鍵盤)。H6 の 3 プロセスの GUI(C2 で削除)の物理の 1 ステップと同じ流れ。"""
     name = HARPSICHORD
     strike_kind = EventKind.PLUCK
 
@@ -117,7 +117,7 @@ class PianoPart:
         if pose_shared is not None:
             self.kbd.pose = pose_shared       # rack.step が 2 ms ごとに書く
             self.kbd.publish()
-        self.s = KeyboardSession(self.kbd, force_gf, audio=None)
+        self.s = KeyboardSession(self.kbd, force_gf)
         self.n_keys, self.dt = self.kbd.n, self.kbd.dt
         self.default_gf = force_gf
         self.ki = self.s.ki
@@ -144,7 +144,6 @@ class PianoPart:
             k = cmd.key
             self.s.n_press[k] += 1
             self.s.t_press[k] = self.kbd.t
-            self.s.press_wall[k].append((cmd.t or time.perf_counter(), time.perf_counter()))
         return ok
 
     def apply_pedal(self, cmd: PedalCommand) -> bool:

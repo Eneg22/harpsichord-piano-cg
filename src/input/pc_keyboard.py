@@ -126,6 +126,9 @@ class PcKeyboardSource:
 #   スペース(32)は何にも割り当てない。
 PEDAL_KEY = p.B3G_ALT
 
+# R = 全鍵を休止位置へ(C2: src/physics/key_gui.py から移した)。鍵盤のキー(A W S E D F T G Y H U J K)と重ならない
+RESET_KEY = ord("r")
+
 
 class PcPedalSource:
     """Option → サステインペダル(押している間だけ踏む)。鍵と同じ KeyLatch(押した・離したの通知 + B1 の安全網)。"""

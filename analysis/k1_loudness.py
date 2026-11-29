@@ -34,7 +34,7 @@ FS = 48000.0
 TARGET_LUFS = -24.0          # ピアノの PA6 と同じ(analysis/piano_pa6.py の TARGET_LUFS)
 STEP_S = 0.5
 HARP_DEFAULT_GF = 50.0       # ハプシコードの既定の押す力(key.yaml の input.press_force。下で読んで確かめる)
-HARP_MAX_GF = 200.0          # ↑↓ の上限(src/physics/key_gui.py の FORCE_MAX_GF)
+HARP_MAX_GF = 200.0          # ↑↓ の上限(src/input/commands.py の FORCE_MAX_GF)
 RAMP_S = 0.01                # 押す力を 10 ms で立ち上げる(P6 のテストの harpsichord_levels と同じ)
 
 

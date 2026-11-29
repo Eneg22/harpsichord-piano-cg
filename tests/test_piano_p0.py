@@ -193,7 +193,7 @@ def test_13_keys_step_time_target(kind):
 def test_realtime_13_keys_60s_lag_zero():
     """物理のプロセスと同じ待ち方(wait_until)で 13 本を 60 秒。遅れ = 1 ステップの計算が終わった時刻 − そのステップの予定の時刻。
     P7 の 0 の基準: 最大の遅れ ≤ 25 ms、遅れたステップ ≤ 0.5 %、最後に遅れが残っていないこと(元は最大 1 ms 未満)。"""
-    from src.physics.key_gui import wait_until
+    from src.physics.realtime import wait_until
     seconds = 60.0
     rack = PianoRack(13)
     try:

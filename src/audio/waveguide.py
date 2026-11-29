@@ -511,6 +511,7 @@ def design_string(fs: float, key: int, p: WaveguideParams, pol: Polarization | N
             x_in = np.cumsum(nz) / g0
             m = max(len(exc), len(x_in))
             exc = np.pad(exc, (0, m - len(exc))) + np.pad(x_in, (0, m - len(x_in)))
+            exc = _fade_tail(exc, fs)   # C2: 積分の残り(直流)を、急に切らずに 0 へ下げる(_fade_tail の説明)
         else:
             raise ValueError(f"noise_mode {p.noise_mode!r}")
     if p.low_partial_db != 0.0:
@@ -525,6 +526,29 @@ def design_string(fs: float, key: int, p: WaveguideParams, pol: Polarization | N
 
 
 LOW_SHELF_N = 3.5     # 境目 = 第 3.5 倍音(第 1〜3 倍音にほぼ全部、第 5 倍音より上はほぼ 0)
+EXC_FADE_S = 0.1      # C2: 励振の終わりに足すフェードの長さ [s](下の _fade_tail)。assumed: 試した長さと残る音の大きさ
+                      #   (tests/test_events_h5.py の 100 打鍵、ダンパーが止めたあとの最大値): 0.03 s 1.8e-4 / 0.05 s 1.3e-4 /
+                      #   0.08 s 8.7e-5 / 0.1 s 7.2e-5 / 0.15 s 4.9e-5(長さにほぼ反比例)。判定 1e-4(−80 dBFS)に余裕がある 0.1 s。
+                      #   長くすると連打(H5 の周期 0.61 s)で次の弾き始めと重なる
+EXC_FADE_MIN = 1e-9   # 終わりの値がこれより小さければ段差なし(フェードを足さない)
+
+
+def _fade_tail(x, fs):
+    """C2: 励振が 0 でない値で終わるとき、その値から 0 へ半コサインでなめらかに下げる部分を後ろに足す。
+
+    なぜ: こすれ音を弦の中に入れる形(noise_mode "in")は雑音の積分(cumsum)を足すので、雑音が消えたあとも
+      積分の残り(直流)が一定の値で続き、励振の終わりで急に 0 になる。ループに入る値の段差は、出力(差分)では
+      1 サンプルのパルスになり、発音の約 0.46 s 後の小さな音(C4 の 4' で弾いた直後のピークの −17 dB)になっていた。
+      8' は、その後の低い倍音の調整(_low_shelf、50 ms の 0 を足してからフィルタ)で段差が丸められていたが、
+      16 次のフィルタの揺れが小さく残っていた(約 1.2e-4)。そこで 8'・4' とも、雑音の積分を足した直後(_low_shelf の前)に呼ぶ。
+    前の部分は変えない(後ろに足すだけ)。残る音は直流を抜く速さで決まり、フェードの長さにほぼ反比例する(EXC_FADE_S の説明)。
+    終わりの値が EXC_FADE_MIN 未満(段差なし)ならそのまま返す。ピアノの弦(noise_mode "off")は通らない。
+    """
+    if len(x) == 0 or abs(x[-1]) < EXC_FADE_MIN:
+        return x
+    n = max(2, int(round(EXC_FADE_S * fs)))
+    w = 0.5 + 0.5 * np.cos(np.pi * np.arange(1, n + 1) / n)   # 1 → 0(最後のサンプルで 0)
+    return np.concatenate([x, x[-1] * w])
 
 
 def _low_shelf(x, fs, fc, gain_db):

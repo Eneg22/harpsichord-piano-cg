@@ -78,7 +78,6 @@
 - 出力はどのプリセットでも PA6 の全体の音量(spec の output.pa6_master_gain_db)+ リミッター(上限 −1 dBFS)。
   プリセットの「全体の音量」はその上からの差。
 - `--preset` には名前(tools/tone_presets/<名前>.yaml)かファイルのパスを渡す。
-- 切り替えなし(`--no-switch`・`--single-process`)のハプシコードでは使えない(エラー)。
 - ツールの出力も GUI と同じ(PA6 の全体の音量 + リミッター)。
 
 ### イベントの表

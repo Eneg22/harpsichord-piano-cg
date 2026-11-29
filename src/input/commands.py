@@ -16,6 +16,10 @@ from src.physics.units import GRAVITY_STD
 
 GF = GRAVITY_STD * 1e-3   # 1 gf [N]
 
+# ハプシコードの押す力の ↑↓(C2: src/physics/key_gui.py から移した)。ピアノの段は src/physics/piano/gui.py の FORCE_LEVELS_GF
+FORCE_STEP_GF = 10.0                      # ↑↓ 1 回で変える押す力
+FORCE_MIN_GF, FORCE_MAX_GF = 10.0, 200.0  # 下限は鍵の静的な重さ(約 4 gf)より大きく、上限は H1 の GUI のスライダーと同じ
+
 
 class Action(str, Enum):
     PRESS = "press"

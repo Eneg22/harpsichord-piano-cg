@@ -1,10 +1,10 @@
 """K1 GUI: 1 つの起動で、演奏中にハプシコードとピアノを切り替える(Tab)。
 
-実行:  .venv/bin/python -m src.physics.keyboard_gui [--instrument harpsichord|piano] [--seconds N] [--view front|side]
+実行:  .venv/bin/python -m src.physics.keyboard_gui [--instrument harpsichord|piano] [--seconds N] [--camera 1|2|3]
                                                    [--mute] [--preset 名前] [--auto scale|chord|gliss] [--auto-switch S]
   --instrument   起動したときに選んでいる楽器(既定 harpsichord)
   --auto-switch  S 秒ごとに楽器を切り替える(Tab の代わり。計算時間・切り替えの時間の測定用)
-  --no-switch    K1 の前の動作(1 つの楽器だけ。--instrument で選ぶ)。--single-process も切り替えなし(下の説明)
+  C2: 1 つの楽器だけの起動(--no-switch)と 1 プロセス版(--single-process)を消した。演奏の起動はこれだけ
 操作: Tab = 楽器を切り替える(押すたびにハプシコード ⇔ ピアノ)。A〜K = 鍵(両方の楽器で同じ割り当て)、
   ↑↓ = 押す力(楽器ごとに持つ。ハプシコード 10〜200 gf・既定 50 gf、ピアノ 60〜1000 gf・既定 200 gf)、
   Option(⌥)= サステインペダル(ピアノだけ。B1 でスペースから変えた。ハプシコードでは何もしない)、R = 選んでいる楽器を休止位置へ。
@@ -18,14 +18,14 @@
   物理(子プロセス): DIRECT 接続を 2 つ持ち、選んでいる楽器だけを進める(src/physics/dual.py)。
   音声(物理の子プロセス): 1 つの出力に 2 つの音源(src/audio/dual.py)。切り替えても止めない。
 受け渡し: 入力は Pipe、姿勢は楽器ごとの共有メモリ(最新の値だけ)。止まっている楽器は書かないので、描画も写さない。
---single-process: 1 つの GUI 接続で物理も進める形では、2 つの楽器が同じ世界に入り、stepSimulation で両方が進んでしまう
-  (選んでいない楽器を止められない)。だから切り替えは 3 プロセスだけ。--single-process は今までどおり 1 つの楽器。
+1 プロセス(GUI 接続で物理も進める形)にしない理由: 2 つの楽器が同じ世界に入り、stepSimulation で両方が進んでしまう
+  (選んでいない楽器を止められない)。
 終了時: tests/output/k1/gui_summary.txt(楽器ごとの押した回数とイベントの数、切り替えの時間、1 ステップの計算時間、音声)。
 
 K2(見え方。src/physics/view.py、カメラの値は spec/view.yaml):
   1・2・3 = カメラ(1 正面 / 2 右から真横 / 3 右後ろ斜め)。マウスで動かしたあとでも、押せば決まった位置に戻る。
   Tab = 楽器(カメラの番号はそのまま)。Shift + Tab = 13 鍵 ⇔ 1 鍵(C4)。2 つの楽器で共通。
-  --camera N で起動したときのカメラ(既定 1)。--view は切り替えなし(--no-switch)のときだけ使う。
+  --camera N で起動したときのカメラ(既定 1)。
   見せない物体(選んでいない楽器、1 鍵のときの C4 以外)は、切り替えのときに 1 回だけ遠くへ動かす(view.Stage)。
   1 鍵のとき、物理は 13 鍵のまま、入力だけを A(C4)に絞る(dual.DualSession.set_single)。
   窓を閉じたとき、今のカメラの値を spec/view.yaml の 1 行の形でターミナルに出す(マウスで合わせた値を写すため)。
@@ -40,11 +40,12 @@ import numpy as np
 import pybullet as p
 
 from src.audio.dual import HARPSICHORD, PIANO
-from src.input.commands import Action, KeyCommand
+from src.input.commands import FORCE_MAX_GF, FORCE_MIN_GF, FORCE_STEP_GF, Action, KeyCommand
+from src.input.pc_keyboard import RESET_KEY
 
 from .key import PROJECT_ROOT
-from .key_gui import FORCE_MAX_GF, FORCE_MIN_GF, FORCE_STEP_GF, RESET_KEY, wait_until
 from .pose_share import HEADER
+from .realtime import wait_until
 from .view import Stage, ViewKeys, assign_keys, camera, camera_line, load_view_spec
 
 OUT = PROJECT_ROOT / "tests" / "output" / "k1"
@@ -77,7 +78,7 @@ def start_dual_audio(cfg: dict):
 
 
 def physics_main(cfg: dict, harp_pose, piano_pose, in_conn, st_conn) -> None:
-    """物理のプロセス(spawn)。ハプシコードの keyboard_split・ピアノの keyboard_gui と同じ流れで、楽器を 2 つにした。"""
+    """物理のプロセス(spawn)。H6 のハプシコード・P7 のピアノの 3 プロセスの GUI(C2 で削除)と同じ流れで、楽器を 2 つにした。"""
     signal.signal(signal.SIGINT, signal.SIG_IGN)   # 止めるのは描画からの合図だけ(ハプシコードと同じ理由)
     from src.physics.piano.gui import StatusLine
 

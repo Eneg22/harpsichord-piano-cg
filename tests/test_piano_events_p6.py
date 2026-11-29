@@ -355,7 +355,7 @@ def realtime_latency(forces=FORCES_GF, hold: float = 0.5, rest: float = 0.6) -> 
     押す力ごとに、押す(物理が力を加え始めた時刻)→ 音(DAC から出る推定時刻)と hammer_strike → 音。"""
     from src.audio.process import AudioProcess
     from src.audio.stream import DEFAULT_BLOCKSIZE, DEFAULT_LATENCY
-    from src.physics.key_gui import wait_until
+    from src.physics.realtime import wait_until
     audio = AudioProcess(default_params(), blocksize=DEFAULT_BLOCKSIZE, latency=DEFAULT_LATENCY)
     cid = p.connect(p.DIRECT)
     act, _ = build_action(cid, stage="p5")

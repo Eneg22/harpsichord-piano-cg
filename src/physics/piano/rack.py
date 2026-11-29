@@ -28,7 +28,7 @@ from .damper import DamperLog
 SPACING = 0.0235       # 鍵の間隔 [m](白鍵の幅)
 STAGE = "p5"           # P6 の組み立て(GUI と同じ)
 N_POSE = 7             # gui.py の N_POSE と同じ(鍵ごとの関節の角度の数)
-PUBLISH_EVERY = 2      # [ステップ](gui.py の PUBLISH_EVERY_S = 2 ms)
+PUBLISH_EVERY = 2      # [ステップ](2 ms。ハプシコードの dual.PUBLISH_EVERY と同じ)
 
 
 @dataclass
@@ -110,7 +110,7 @@ class PianoRack:
         self.forces_n[i] = force_n
 
     def publish(self) -> None:
-        """姿勢を共有メモリに書く(gui.py の physics_main の publish と同じ形。角度は読み出し済みの状態から)。"""
+        """姿勢を共有メモリに書く(描画の dual_gui が apply_angles で読む形。角度は読み出し済みの状態から)。"""
         self._pub += 1
         vals = []
         for a in self.acts:
