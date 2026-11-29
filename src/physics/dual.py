@@ -14,6 +14,9 @@
   ・鳴っている音は切らない(音声は 1 つの出力で鳴り続ける。src/audio/dual.py)。離した鍵の音は普段と同じくダンパーで消え、
     ペダルで上がっていたダンパーも下りる。
 イベントは Routed(楽器の名前, イベント, 共通の時刻)に包んで音声へ送る。
+K2: 1 鍵の表示(Shift + Tab)。物理は 13 鍵のまま(作り直さない)で、入力だけを C4(鍵 0)に絞る(set_single)。
+  2 つの楽器で共通(Tab をはさんでも保つ)。1 鍵にしたとき、C4 以外の押したままの鍵は離した扱いにする。
+  view は状態の行に出すだけ(カメラの番号、13 鍵 / 1 鍵。描画から送られてくる)。
 """
 from __future__ import annotations
 
@@ -24,10 +27,11 @@ import pybullet as p
 from src.audio.dual import HARPSICHORD, INSTRUMENTS, PIANO, Routed
 from src.events.keyboard_events import KeyboardEventLayer
 from src.events.types import EventKind
-from src.input.commands import GF, KeyboardInput, KeyCommand, PedalAction, PedalCommand
+from src.input.commands import GF, Action, KeyboardInput, KeyCommand, PedalAction, PedalCommand
 
 WIND_DOWN_S = 0.3      # 切り替えたあと、前の楽器を進める時間 [s](鍵の戻り・damper_touch は離してから 0.06〜0.12 s。K1 で測った)
 PUBLISH_EVERY = 2      # 姿勢を共有メモリへ書く間隔 [ステップ](2 ms。ハプシコード・ピアノの GUI と同じ)
+SINGLE_KEY = 0         # K2: 1 鍵のときに受け付ける鍵(C4 = A)
 PIANO_DEFAULT_GF = 200.0   # ピアノの GUI の既定(src/physics/piano/gui.py の DEFAULT_FORCE_GF と同じ値)
 
 
@@ -211,6 +215,9 @@ class DualSession:
         self.wind_steps = max(1, round(WIND_DOWN_S / self.dt))
         self.switches: list[dict] = []
         self.last_us = {name: 0.0 for name in INSTRUMENTS}   # 直前のステップで楽器ごとにかかった時間 [µs](進めなければ 0)
+        self.single = False            # K2: True = 1 鍵(C4 だけを受け付ける)
+        self.view = "cam 1 | 13 keys"  # K2: 状態の行に出す見え方(描画から)
+        self.n_ignored = 0             # K2: 1 鍵のときに捨てた、C4 以外の鍵の入力の数
 
     def _sink(self, name: str):
         def sink(ev) -> None:
@@ -231,7 +238,20 @@ class DualSession:
 
     # ------------------------------------------------------------------ 入力
     def apply(self, cmd: KeyCommand) -> bool:
+        if self.single and cmd.key != SINGLE_KEY:
+            self.n_ignored += 1        # 1 鍵のときは A(C4)だけ。ほかの鍵は何もしない
+            return False
         return self.part.apply(cmd)
+
+    def set_single(self, on: bool) -> None:
+        """K2: 13 鍵 ⇔ 1 鍵。1 鍵にするとき、C4 以外の押したままの鍵を離す(両方の楽器。止まっている楽器は押されていない)。"""
+        on = bool(on)
+        if on and not self.single:
+            for part in self.parts.values():
+                for k in range(part.n_keys):
+                    if k != SINGLE_KEY and part.ki.down[k]:
+                        part.apply(KeyCommand(Action.RELEASE, k, None, time.perf_counter(), "single"))
+        self.single = on
 
     def apply_pedal(self, cmd: PedalCommand) -> bool:
         return self.part.apply_pedal(cmd)    # ハプシコードでは何もしない
@@ -277,7 +297,7 @@ class DualSession:
             self.tick()
 
     def status(self) -> str:
-        return f"{self.active.upper():11s} {self.part.status()}"
+        return f"{self.active.upper():11s} {self.view} | {self.part.status()}"
 
     def close(self) -> None:
         for cid in self.cids.values():

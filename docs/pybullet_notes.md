@@ -303,3 +303,14 @@ H1 の GUI で「スペースを押してから鍵が動くまで 0.2〜0.3 秒�
 - **描画で 2 つの模型を離して置く:** 組み立てたあとに、その楽器の物体をすべて resetBasePositionAndOrientation でずらす(固定の土台でも動く)。
   関節は resetJointState で写すので動きは同じ。ピアノを y に −2 m ずらすと、どちらのカメラ(前・横)からも、もう一方は画面に入らない
   (DIRECT の getCameraImage の物体ごとのマスクで、視野 60°・90° とも 0 画素)。切り替えはカメラを 1 回動かすだけ(約 5 µs)。
+
+## 22. カメラの切り替えと 1 鍵の表示(K2)で分かったこと
+- **Shift + Tab は、Tab(9)と同じ取得に B3G_SHIFT(65306)が入って届く。** Shift を押し続けている間の通知(フラグ 1)は、毎回の取得には入らない
+  (約 90 ms おき)。Shift は押した・離したの通知で状態を持つ(src/physics/view.py の ViewKeys)。Shift 中も英字は小文字のコード(a = 97)で届く。
+  数字の段の 1・2・3 は 49・50・51。どれも COV_ENABLE_KEYBOARD_SHORTCUTS を切っていれば PyBullet は何も割り当てない。
+- **見せない物体は、土台を遠く(真下 100 m)へ動かす**(resetBasePositionAndOrientation を物体ごとに 1 回)。changeVisualShape の透明はリンクごとに
+  要り、数が多い。GUI で 84〜287 個を動かして 0.1〜14 ms。関節は resetJointState で写しているので、戻せば元の場所で動く。
+- **GUI の窓の視野は縦 90°**(getDebugVisualizerCamera の射影行列 [5] = 1.0、1024×768)。窓と同じ見え方の画像は、その行列のまま
+  getCameraImage(ER_BULLET_HARDWARE_OPENGL)で撮れる(tests/k2_views.py)。
+- **同じプロセスで DIRECT 接続を開いたまま GUI 接続を開くと、GUI での createMultiBody が進まなくなった**(40 秒以上止まる)。DIRECT を閉じてから
+  GUI を開くと普通に進む。GUI の起動(3 プロセス)は物理が別プロセスなので当たらない。

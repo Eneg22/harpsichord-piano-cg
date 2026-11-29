@@ -77,6 +77,7 @@ def main() -> None:
     ap.add_argument("--log-keys", action="store_true")
     ap.add_argument("--auto", choices=["scale", "chord", "gliss"], default=None)
     ap.add_argument("--view", choices=["front", "side"], default="front")
+    ap.add_argument("--camera", type=int, choices=[1, 2, 3], default=1)   # K2: 切り替えありのときの最初のカメラ(spec/view.yaml)
     ap.add_argument("--single-process", action="store_true")
     # P1: 楽器の選択。既定はハプシコード(今までの動作のまま)。piano は src/physics/piano/gui.py(同じ 3 プロセス構成)
     # K1: 既定は 2 つの楽器を演奏中に Tab で切り替える(src/physics/dual_gui.py)。--instrument は起動したときに選んでいる楽器

@@ -21,6 +21,14 @@
 --single-process: 1 つの GUI 接続で物理も進める形では、2 つの楽器が同じ世界に入り、stepSimulation で両方が進んでしまう
   (選んでいない楽器を止められない)。だから切り替えは 3 プロセスだけ。--single-process は今までどおり 1 つの楽器。
 終了時: tests/output/k1/gui_summary.txt(楽器ごとの押した回数とイベントの数、切り替えの時間、1 ステップの計算時間、音声)。
+
+K2(見え方。src/physics/view.py、カメラの値は spec/view.yaml):
+  1・2・3 = カメラ(1 正面 / 2 右から真横 / 3 右後ろ斜め)。マウスで動かしたあとでも、押せば決まった位置に戻る。
+  Tab = 楽器(カメラの番号はそのまま)。Shift + Tab = 13 鍵 ⇔ 1 鍵(C4)。2 つの楽器で共通。
+  --camera N で起動したときのカメラ(既定 1)。--view は切り替えなし(--no-switch)のときだけ使う。
+  見せない物体(選んでいない楽器、1 鍵のときの C4 以外)は、切り替えのときに 1 回だけ遠くへ動かす(view.Stage)。
+  1 鍵のとき、物理は 13 鍵のまま、入力だけを A(C4)に絞る(dual.DualSession.set_single)。
+  窓を閉じたとき、今のカメラの値を spec/view.yaml の 1 行の形でターミナルに出す(マウスで合わせた値を写すため)。
 """
 from __future__ import annotations
 
@@ -37,9 +45,9 @@ from src.input.commands import Action, KeyCommand
 from .key import PROJECT_ROOT
 from .key_gui import FORCE_MAX_GF, FORCE_MIN_GF, FORCE_STEP_GF, RESET_KEY, wait_until
 from .pose_share import HEADER
+from .view import Stage, ViewKeys, assign_keys, camera, camera_line, load_view_spec
 
 OUT = PROJECT_ROOT / "tests" / "output" / "k1"
-TAB_KEY = 9                 # pybullet の getKeyboardEvents の Tab(文字コード 9。B3G_ の定数はない。K1 で確かめた)
 PIANO_OFFSET_M = (0.0, -2.0, 0.0)   # 描画の世界でピアノを置く位置のずれ [m](ハプシコードは原点のまま)
 RENDER_HZ = 60.0
 KEY_POLL_S = 0.002
@@ -109,6 +117,11 @@ def physics_main(cfg: dict, harp_pose, piano_pose, in_conn, st_conn) -> None:
                 elif kind == "reset":
                     s.reset()
                     out.line(f"[R] reset {s.active} to rest")
+                elif kind == "single":      # K2: 13 鍵 ⇔ 1 鍵(入力を C4 だけに絞る)
+                    s.set_single(msg[1])
+                    out.line(f"[shift+tab] {'1 key (C4 only)' if msg[1] else '13 keys'}")
+                elif kind == "view":        # K2: 状態の行に出す見え方
+                    s.view = msg[1]
                 elif kind == "switch":
                     rec = s.switch(t_cmd=msg[1])
                     if rec:
@@ -147,7 +160,8 @@ def physics_main(cfg: dict, harp_pose, piano_pose, in_conn, st_conn) -> None:
 
 def report(s, rows: np.ndarray, wall: float, reason: str, final: dict | None, cfg: dict) -> list[str]:
     L = [f"K1 dual GUI: stop {reason}, wall {wall:.1f} s, steps {s.n} (sim/wall {s.n * s.dt / wall:.3f}), "
-         f"start {cfg['instrument']}, switches {len(s.switches)}"]
+         f"start {cfg['instrument']}, switches {len(s.switches)}, 1-key mode at stop {s.single}, "
+         f"non-C4 key inputs ignored in 1-key mode {s.n_ignored}"]
     for name, part in s.parts.items():
         L.append(f"  {name:11s} sim {part.t:7.2f} s  " + ", ".join(f"{k} {v}" for k, v in part.counts().items()))
     if s.switches:
@@ -197,17 +211,9 @@ def offset_bodies(cid: int, first_body: int, offset) -> None:
                                           physicsClientId=cid)
 
 
-def camera_of(set_camera, kbd, view: str, offset=(0.0, 0.0, 0.0)) -> dict:
-    """楽器の GUI のカメラ(set_camera)を一度置いて読み、ずらした位置の値として持つ(切り替えで 1 回呼ぶだけにする)。"""
-    set_camera(kbd, view)
-    cam = p.getDebugVisualizerCamera()
-    yaw, pitch, dist, tgt = cam[8], cam[9], cam[10], cam[11]
-    return dict(cameraDistance=dist, cameraYaw=yaw, cameraPitch=pitch,
-                cameraTargetPosition=[tgt[0] + offset[0], tgt[1] + offset[1], tgt[2] + offset[2]])
-
-
 def build_scene(cid: int, dt):
-    """描画の世界に 2 つの楽器を作る(物理と同じ組み立て関数。stepSimulation は呼ばない)。"""
+    """描画の世界に 2 つの楽器を作る(物理と同じ組み立て関数。stepSimulation は呼ばない)。
+    K2: 戻り値に Stage(どの物体を見せるか)を足した。物体は土台の y で鍵に振り分ける(ピアノのペダルのレールは共有)。"""
     from .keyboard import build_keyboard
     from .piano.keyboard import PianoKeyboard
     harp, _, _ = build_keyboard(cid, time_step=dt)
@@ -216,7 +222,28 @@ def build_scene(cid: int, dt):
     first = p.getNumBodies(physicsClientId=cid)
     piano = PianoKeyboard(cid=cid, time_step=dt, share_pose=False, visuals=True, settle=False)
     offset_bodies(cid, first, PIANO_OFFSET_M)
-    return harp, piano
+    ids = [p.getBodyUniqueId(i, physicsClientId=cid) for i in range(p.getNumBodies(physicsClientId=cid))]
+    key_y = [harp.kb.key_y(k) for k in range(harp.n)]
+    groups = {HARPSICHORD: assign_keys(cid, ids[:first], key_y, set()),
+              PIANO: assign_keys(cid, ids[first:], [piano.kb.key_y(k) for k in range(piano.n)],
+                                 {piano.rail} if piano.rail is not None else set(), PIANO_OFFSET_M)}
+    for name, g in groups.items():     # 鍵ごとの部品の数がそろっているか(組み立ての順番のずれに気づくため)
+        per = {sum(1 for v in g.values() if v == k) for k in range(13)}
+        if len(per) != 1:
+            raise RuntimeError(f"{name}: 鍵ごとの物体の数がそろっていない {per}")
+    return harp, piano, Stage(cid, groups)
+
+
+def offset_of(name: str):
+    return PIANO_OFFSET_M if name == PIANO else (0.0, 0.0, 0.0)
+
+
+def apply_view(stage: Stage, spec: dict, vk: ViewKeys, what: set[str]) -> None:
+    """K2: 見え方を変える(切り替えのときだけ呼ぶ)。物体を動かすのは楽器か 13 鍵 / 1 鍵が変わったときだけ。
+    カメラは毎回置き直す(1・2・3 を押せば、マウスで動かしたあとでも決まった位置に戻る)。"""
+    if what & {"switch", "single"}:
+        stage.show(vk.instrument, vk.single)
+    p.resetDebugVisualizerCamera(**camera(spec, vk.instrument, vk.single, vk.cam, offset_of(vk.instrument)))
 
 
 class Forces:
@@ -238,10 +265,8 @@ def render_main(args) -> None:
     from src.input.pc_keyboard import PcKeyboardSource, PcPedalSource
 
     from .keyboard_gui import auto_down
-    from .keyboard_gui import set_camera as harp_camera
     from .piano.gui import N_POSE
     from .piano.keyboard_gui import apply_angles
-    from .piano.keyboard_gui import set_camera as piano_camera
     from .pose_share import PoseReader, make_shared
 
     ctx = mp.get_context("spawn")
@@ -260,13 +285,12 @@ def render_main(args) -> None:
 
     cid = p.connect(p.GUI)
     p.configureDebugVisualizer(p.COV_ENABLE_RENDERING, 0)
-    harp, piano = build_scene(cid, args.dt)
+    harp, piano, stage = build_scene(cid, args.dt)
+    view_spec = load_view_spec()
     if harp.n != n_keys or piano.n != n_keys:
         raise RuntimeError("鍵の数と共有メモリの大きさが違う")
     p.configureDebugVisualizer(p.COV_ENABLE_KEYBOARD_SHORTCUTS, 0)
     p.configureDebugVisualizer(p.COV_ENABLE_GUI, 0)
-    cams = {HARPSICHORD: camera_of(harp_camera, harp, args.view),
-            PIANO: camera_of(piano_camera, piano, args.view, PIANO_OFFSET_M)}
     p.configureDebugVisualizer(p.COV_ENABLE_RENDERING, 1)
     harp_reader = PoseReader(harp_pose, harp)
     last_piano = [None] * n_keys
@@ -290,16 +314,20 @@ def render_main(args) -> None:
         print("physics process did not start")
         return
     active = info["start"]
-    p.resetDebugVisualizerCamera(**cams[active])
+    vk = ViewKeys((HARPSICHORD, PIANO), active, cam=args.camera)
+    apply_view(stage, view_spec, vk, {"switch"})        # もう一方の楽器を見えなくする(起動時の 1 回)
+    send(("view", vk.label()))
     forces = Forces(info["default_gf"])
     src = PcKeyboardSource(harp.kb.pc_keys, raw_log=args.log_keys)
     pedal_src = PcPedalSource(raw_log=args.log_keys)
+    print("K2: 1 2 3 = camera (front / side / back-diagonal) | SHIFT+TAB = 13 keys <-> 1 key (C4 only)", flush=True)
     print(f"K1: Tab = switch harpsichord <-> piano (now {active}) | A W S E D F T G Y H U J K = C4..C5 | "
           f"↑↓ force (per instrument: harpsichord {FORCE_MIN_GF:.0f}..{FORCE_MAX_GF:.0f} gf, piano 60..1000 gf) | "
           f"SPACE = sustain (piano only) | R = reset selected instrument  [split: render + physics + audio]", flush=True)
     frame_dt = 1.0 / RENDER_HZ
     auto_prev: set[int] = set()
     cam_us: list[float] = []
+    single_ms: list[float] = []
     frame_gaps: list[float] = []
     reason = "window closed"
     t_start = time.perf_counter()
@@ -311,18 +339,28 @@ def render_main(args) -> None:
             keys = p.getKeyboardEvents()
             t1 = time.perf_counter()
             msgs = []
-            want_switch = bool(keys.get(TAB_KEY, 0) & p.KEY_WAS_TRIGGERED)
-            if next_switch is not None and t1 >= next_switch:
-                want_switch = True
+            what = set(vk.handle(keys))          # K2: 1・2・3、Tab、Shift + Tab
+            if next_switch is not None and t1 >= next_switch and "switch" not in what:
+                a = vk.instrument
+                vk.instrument = PIANO if a == HARPSICHORD else HARPSICHORD
+                what.add("switch")
                 next_switch += args.auto_switch
-            if want_switch:
+            if "switch" in what:
                 # 切り替えを先に送る(同じ読み取りで押した鍵は、新しい楽器で鳴らす)
-                active = PIANO if active == HARPSICHORD else HARPSICHORD
+                active = vk.instrument
                 msgs.append(("switch", t1))
                 msgs.append(("force", forces.gf[active]))
+            if "single" in what:
+                msgs.append(("single", vk.single))   # 鍵の入力より先に送る(同じ読み取りの W〜K は捨てる)
+            if what:
                 tc = time.perf_counter()
-                p.resetDebugVisualizerCamera(**cams[active])   # 切り替えで 1 回だけ
-                cam_us.append((time.perf_counter() - tc) * 1e6)
+                apply_view(stage, view_spec, vk, what)   # 切り替えのときだけ(ループの中で毎回は呼ばない)
+                cost = time.perf_counter() - tc
+                if what & {"switch", "single"}:
+                    single_ms.append(cost * 1e3)     # 物体を動かす + カメラ
+                else:
+                    cam_us.append(cost * 1e6)        # カメラだけ
+                msgs.append(("view", vk.label()))
             gf = forces.gf[active]
             if args.auto:
                 want = auto_down(args.auto, t1 - t_start, n_keys)
@@ -368,7 +406,12 @@ def render_main(args) -> None:
     except KeyboardInterrupt:
         reason = "Ctrl+C"
     send(("stop", reason))
+    cam_text = None
     if p.isConnected(cid):
+        try:
+            cam_text = camera_line(vk.instrument, vk.single, vk.cam, offset_of(vk.instrument))
+        except Exception:     # 窓が閉じかけていると読めないことがある
+            cam_text = None
         p.disconnect(cid)
     lines = None
     try:
@@ -391,8 +434,11 @@ def render_main(args) -> None:
         proc.join(timeout=2.0)
     lines = list(lines or [])
     if cam_us:
-        lines.insert(-1, f"render: camera move on switch mean {np.mean(cam_us):.0f} us, max {max(cam_us):.0f} us "
+        lines.insert(-1, f"render: camera key (1/2/3) mean {np.mean(cam_us):.0f} us, max {max(cam_us):.0f} us "
                          f"(n={len(cam_us)})")
+    if single_ms:
+        lines.insert(-1, f"render: Tab / Shift+Tab (move bodies + camera) mean {np.mean(single_ms):.1f} ms, "
+                         f"max {max(single_ms):.1f} ms (n={len(single_ms)})")
     if frame_gaps:
         g = np.array(frame_gaps) * 1e3
         lines.insert(-1, f"render: frame gap median {np.median(g):.1f} ms, p99 {np.percentile(g, 99):.1f} ms, "
@@ -404,6 +450,8 @@ def render_main(args) -> None:
             pass
     for line in lines:
         print(line)
+    if cam_text:
+        print("camera at close (copy into spec/view.yaml to keep):  " + cam_text)
     print(f"stopped: {reason}; physics exit code {proc.exitcode}")
     if args.log_keys:
         OUT.mkdir(parents=True, exist_ok=True)
