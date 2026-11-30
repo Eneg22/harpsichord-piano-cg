@@ -14,6 +14,7 @@
   駒・損失: 13 鍵の式(C4 の値 × (f1/f1_C4)^指数)× アンカーでつないだ log10 の倍率(fit の decay)
   ダンパー: G6〜C8 はなし(damper_touch・damper_lift を無視)
   出力:   鍵ごとの倍率 level_db、打弦の雑音の倍率 noise_db(fit の値と曲線)
+  E2c:    打弦の雑音と機構音に、音域ごとの倍率(spec の strike_noise.range_offset_db。今は全部 0)
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ import numpy as np
 import yaml
 
 from src.audio.limiter import LimiterParams
-from src.audio.mechanism import MechanismParams
+from src.audio.mechanism import MechanismParams, MechanismSource
 from src.audio.piano_noise import StrikeNoiseParams, StrikeNoiseSource
 from src.audio.piano_unison import PianoWGParams, UnisonParams, UnisonSynth, unison_key_tables, UNISON_SPEC
 from src.audio.soundboard import SoundboardParams
@@ -144,6 +145,7 @@ class Piano88Params(UnisonParams):
     damper_k: tuple = ()
     level_db_k: tuple = ()
     noise_db_k: tuple = ()
+    noise_mech_offset_db_k: tuple = ()      # E2c: 打弦の雑音と機構音に足す音域ごとの倍率 [dB](spec の strike_noise.range_offset)
     velocity_m_s: tuple = ()                # 録音の v4・v8・v12・v16 に対応するハンマーの速さ(C4 の対応)
     vel_exp_k: tuple = ()                   # 強さによる励振の倍率の指数 γ: 弦に入れる波 × (v / v_gain_ref)^γ(C4〜C5 は 0)
     v_gain_ref: float = 1.684               # その基準の速さ [m/s](録音の v8 の速さ。v8 の大きさは level_db で決まる)
@@ -246,6 +248,8 @@ def load_piano88_params(fit: dict | None = None, **override) -> Piano88Params:
     att = _att_curve(E, midi, sn)
     att_e = _att_curve(E, edge, sn)
     noise = np.where(in13, 0.0, level + (att - att_e))
+    # E2c: 音域ごとの雑音・機構音の倍率(C4〜C5 にも掛かる。値が 0 なら E2b と同じ)
+    nm_off = anchor_interp(midi, sn["range_offset_anchors_midi"], sn["range_offset"], log=False)
 
     # ---- 響板: 今の 15 段 + 250 Hz 未満の帯
     sb = sp["soundboard"]
@@ -262,6 +266,7 @@ def load_piano88_params(fit: dict | None = None, **override) -> Piano88Params:
                 hK_k=T(K), hp_k=T(pp), hmass_k=T(hmass), alpha_k=T(alpha), Z_k=T(Z), G_k=T(G), Kb_k=T(Kb),
                 T60_1k_k=T(T60), fir_half_k=tuple(int(h) for h in half), disp_fit_k=T(dfit),
                 damper_k=tuple(bool(d) for d in damper), level_db_k=T(level), noise_db_k=T(noise),
+                noise_mech_offset_db_k=T(nm_off),
                 velocity_m_s=vel, soundboard=board, vel_exp_k=T(vel_exp),
                 master_gain_db=base.master_gain_db + float(fit.get("master_offset_db", 0.0)),
                 v_gain_ref=float(vel[1]) if np.isfinite(vel[1]) else 1.684)
@@ -316,6 +321,19 @@ class Piano88Synth(UnisonSynth):
                     a = 10.0 ** (g / 20.0)
                     lo, hi = src.shapes[k]
                     src.shapes[k] = (lo * a, hi * a)
+        # E2c: 音域ごとの雑音・機構音の倍率(0 dB の鍵は掛けない = E2b と同じ値のまま)
+        off = params.noise_mech_offset_db_k or (0.0,) * self.n_keys
+        for src in self.board_sources + self.body_sources:
+            for k, g in enumerate(off):
+                if g == 0.0:
+                    continue
+                a = 10.0 ** (g / 20.0)
+                if isinstance(src, StrikeNoiseSource):
+                    lo, hi = src.shapes[k]
+                    src.shapes[k] = (lo * a, hi * a)
+                elif isinstance(src, MechanismSource):
+                    for key in [kk for kk in src.shapes if kk[1] == k]:
+                        src.shapes[key] = src.shapes[key] * a
 
     # ---- 鍵ごとの値(UnisonSynth のフック)
     def _n_strings(self, k):

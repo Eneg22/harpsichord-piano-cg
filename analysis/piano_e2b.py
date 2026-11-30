@@ -104,7 +104,7 @@ def one_key(p: Q.Piano88Params, m: int) -> Q.Piano88Params:
     i = m - Q.LOWEST
     sl = lambda t: (t[i],)        # noqa: E731
     names = ("f1_table", "ns_k", "detune_k", "hK_k", "hp_k", "hmass_k", "alpha_k", "Z_k", "G_k", "Kb_k", "T60_1k_k",
-             "fir_half_k", "disp_fit_k", "damper_k", "level_db_k", "noise_db_k", "vel_exp_k")
+             "fir_half_k", "disp_fit_k", "damper_k", "level_db_k", "noise_db_k", "vel_exp_k", "noise_mech_offset_db_k")
     wg = replace(p.wg, lowest_midi=m, n_keys=1, f0_table=sl(p.wg.f0_table), B_table=sl(p.wg.B_table))
     return replace(p, wg=wg, **{n: sl(getattr(p, n)) for n in names})
 

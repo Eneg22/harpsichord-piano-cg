@@ -97,6 +97,10 @@ strike_noise:
   # 鍵ごと: level_db + (曲線(m) − 曲線(C4〜C5 の端))。C4〜C5 は 0
   floor_midi: 48         # C3
   curve_degree: 3
+  # E2c: 打弦の雑音と機構音(鍵の底・鍵の戻り)の大きさを、音域ごとに足す倍率 [dB](上の曲線・level の後に掛ける)。
+  # アンカーの間は MIDI 番号で直線、外は端の値。値はすべて 0(= E2b のまま)。人間が tests/output/e2c/high_noise.wav を聞いて選ぶ
+  range_offset_anchors_midi: [21, 60, 72, 84, 91, 96, 105, 108]
+  range_offset_db: {value: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], assumed: true}
 
 mechanism:
   # 決定(E2b): 機構音(鍵の底・鍵の戻り)は全鍵同じ(spec/audio/piano.yaml の mechanism)
