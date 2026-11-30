@@ -1,10 +1,10 @@
 # harpsichord-piano-cg
 
-<div align="center">
-  <img width="600" alt="スクリーンショットの説明" src="https://github.com/user-attachments/assets/ce09cfaf-dbc4-4520-b4cf-383dd1b952f0" />
-  <br>
-  <sub> ピアノの鍵盤 機構 </sub>
-</div>
+
+
+https://github.com/user-attachments/assets/8c5a0fbd-e52f-4651-ae63-fe9bcfa7fd17
+
+
 
 | ハープシコード演奏 | ピアノ演奏 | 
 | :---: | :---: |
