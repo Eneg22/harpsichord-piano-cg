@@ -1,6 +1,10 @@
 # harpsichord-piano-cg
 
-<img width="1276" height="841" alt="Screenshot 2026-11-30 at 15 31 41" src="https://github.com/user-attachments/assets/ce09cfaf-dbc4-4520-b4cf-383dd1b952f0" />
+<div align="center">
+  <img width="1276" height="841" alt="Screenshot 2026-11-30 at 15 31 41" src="https://github.com/user-attachments/assets/ce09cfaf-dbc4-4520-b4cf-383dd1b952f0" />
+  <br>
+  <sub>▲ ピアノの機構 1鍵盤 </sub>
+</div>
 
 
 ハープシコードとピアノの鍵盤・アクションを PyBullet で物理シミュレーションし、その動きから音を合成して演奏できるようにするプロジェクトです。
