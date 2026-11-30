@@ -100,7 +100,7 @@ macOS では `pip install pybullet` のビルドが失敗するため、pybullet
 ## デモ動画
 | ハープシコード 1鍵 | ピアノ 1鍵 | 
 | :---: | :---: |
-|準備中|https://github.com/user-attachments/assets/374dd4f8-18b2-47fa-a6d9-14c94e520dae|
+|https://github.com/user-attachments/assets/87124698-8b2a-4afa-98cf-065025e0441e|https://github.com/user-attachments/assets/374dd4f8-18b2-47fa-a6d9-14c94e520dae|
 
 
 | ハープシコード演奏 | ピアノ演奏 | 
