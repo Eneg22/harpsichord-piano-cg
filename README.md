@@ -43,6 +43,9 @@ macOS では `pip install pybullet` のビルドが失敗するため、pybullet
 .venv/bin/python -m src.physics.keyboard_gui
 .venv/bin/python -m src.physics.keyboard_gui --instrument piano
 
+# 演奏モードをスローで動かす(例: 1/10 の速さ)
+.venv/bin/python -m src.physics.keyboard_gui --speed 0.1
+
 # 88 鍵(61 鍵)の表示
 .venv/bin/python -m src.physics.keyboard_gui --mode full --instrument piano
 .venv/bin/python -m src.physics.keyboard_gui --mode full --instrument harpsichord
