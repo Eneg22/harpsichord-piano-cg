@@ -1,9 +1,9 @@
 # harpsichord-piano-cg
 
 <div align="center">
-  <img width="1276" height="841" alt="Screenshot 2026-11-30 at 15 31 41" src="https://github.com/user-attachments/assets/ce09cfaf-dbc4-4520-b4cf-383dd1b952f0" />
+  <img width="600" alt="スクリーンショットの説明" src="https://github.com/user-attachments/assets/ce09cfaf-dbc4-4520-b4cf-383dd1b952f0" />
   <br>
-  <sub>▲ ピアノの機構 1鍵盤 </sub>
+  <sub> ピアノの鍵盤 機構 </sub>
 </div>
 
 | ハープシコード演奏 | ピアノ演奏 | 
