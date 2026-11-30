@@ -3,12 +3,9 @@
 ハープシコードとピアノの鍵盤・アクションを PyBullet で物理シミュレーションし、その動きから音を合成して演奏できるようにするプロジェクトです。
 
 
-<div align="center">
-  
-https://github.com/user-attachments/assets/d040fa59-fe19-4d53-baa5-e9fc84a732dc
-
-<sub>【デモ動画】：ピアノ演奏 試し弾きの楽譜</sub>
-</div>
+| ピアノ演奏 | ハープシコード演奏 |
+| :---: | :---: |
+| https://github.com/user-attachments/assets/d040fa59-fe19-4d53-baa5-e9fc84a732dc | https://github.com/user-attachments/assets/d040fa59-fe19-4d53-baa5-e9fc84a732dc |
 
 
 - **物理**: PyBullet(1 ms 刻み)で鍵・ジャック・ハンマー・ダンパーなどの機構を動かし、打弦などの「イベント」を取り出す
