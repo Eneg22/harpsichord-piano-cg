@@ -18,7 +18,7 @@ GUI_WINDOW = (1280, 720)   # 書き出しのときに開く窓の大きさ(16:9�
 
 class Renderer:
     def __init__(self, mode: str, width: int, height: int, supersample: int = 1, camera: int = 1,
-                 view: dict | None = None):
+                 view: dict | None = None, instrument: str = "piano"):
         if mode not in ("gui", "tiny"):
             raise ValueError(mode)
         self.mode, self.w, self.h, self.ss = mode, width, height, max(1, int(supersample))
@@ -32,10 +32,10 @@ class Renderer:
         else:
             self.cid = p.connect(p.DIRECT)
             self.renderer = p.ER_TINY_RENDERER
-        self.kbd = scene.build_full_scene(self.cid)
+        self.kbd = scene.build_full_scene(self.cid, instrument)   # E1b: ハプシコードは 61 鍵
         if mode == "gui":
             p.configureDebugVisualizer(p.COV_ENABLE_RENDERING, 1, physicsClientId=self.cid)
-        self.view = view or scene.load_full_view()
+        self.view = view or scene.load_full_view(instrument=instrument)
         self.set_camera(camera)
         self.last: list | None = None
 
@@ -47,7 +47,7 @@ class Renderer:
             p.resetDebugVisualizerCamera(**scene.gui_camera(self.view, n), physicsClientId=self.cid)
 
     def frame(self, vals=None) -> np.ndarray:
-        """姿勢 vals(88 鍵 × 7 個。None なら今のまま)を写して 1 枚描く。戻り値: (高さ, 幅, 3) の uint8。"""
+        """姿勢 vals(88 鍵 × 7 個、ハプシコードは 61 鍵 × 5 個。None なら今のまま)を写して 1 枚描く。戻り値: (高さ, 幅, 3) の uint8。"""
         if vals is not None:
             self.last = scene.set_angles(self.kbd, vals, self.last)
         W, H, s = self.w * self.ss, self.h * self.ss, self.ss

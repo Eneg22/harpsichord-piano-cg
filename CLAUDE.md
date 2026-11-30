@@ -3,7 +3,7 @@
 ハプシコードとピアノの構造を物理シミュレーションで再現し、演奏可能にするプロジェクト。
 開発者は PyBullet の実装手順を学習中。コードには「なぜそうするか」を短いコメントで残すこと。
 
-**現在の段階: 88 鍵と自動演奏(E1a・E2 完了 → E1b ハプシコード 61 鍵)。**
+**現在の段階: 88 鍵と自動演奏(E1a・E1b・E2 完了 → M1 MIDI の自動演奏)。**
 
 ## 役割分担
 - 方針相談・進行管理・指示文の作成: 別チャット(コードは書かない)
@@ -66,7 +66,8 @@
 - サステインペダルは Option(⌥)キー(押している間だけ踏む)。B1 でスペースから変えた(スペースは同時押しの限界で、和音が取れない機種があるため)。スペースは何もしない。
 - ピアノの押す力: 既定 200 gf、↑↓ の範囲 60〜1000 gf(人間が P6 で試聴して決めた)。ハプシコードは変えない。
 - 88 鍵の表示: `.venv/bin/python -m src.physics.keyboard_gui --mode full --instrument piano`(休止の姿勢、弾けない。1・2・3 = カメラ、V = カメラの値を出す)。カメラの値は spec/view.yaml の piano.keys88 で、表示と動画で共通。
-- 動画の書き出し: `.venv/bin/python -m src.render.auto_video --instrument piano --demo --out <ファイル>.mp4`(--camera・--width/--height・--fps・--supersample・--seconds)。30 秒で約 20 分(--supersample 1 なら約 6 分の 1)。ハプシコード 61 鍵は E1b。
+- ハープシコード 61 鍵(E1b、F1〜F6): `--mode full --instrument harpsichord` で表示、`auto_video --instrument harpsichord` で動画。機構は全鍵 C4 の値、カメラは spec/view.yaml の harpsichord.keys61。音は src/audio/harpsichord61.py(C4〜C5 の値から規則で広げる。spec/audio/harpsichord61.yaml)。C4〜C5 は 13 鍵の音源と差 0、全体の音量は 13 鍵と同じ +6.6 dB(−24.2 LUFS)。
+- 動画の書き出し: `.venv/bin/python -m src.render.auto_video --instrument piano|harpsichord --demo --out <ファイル>.mp4`(--camera・--width/--height・--fps・--supersample・--seconds)。30 秒の曲でピアノ 約 20 分、ハープシコード 約 11 分(--supersample 1 なら絵の部分が数分の 1)。
 
 ### イベント
 - 共通の形: `t, key_id, string_id` + 種類ごとの付加情報。詳細は docs/events.md。
@@ -198,6 +199,7 @@
   - 解析の出力は analysis/output/<楽器>/(例: analysis/output/piano/)。
   - 目標値の要約は analysis/targets/<楽器>_targets.yaml(コミットする)。
   - 出力先のフォルダは、スクリプトが自動で作る(なければ作る)。段階の完了後、tests/output/<段階名>/ は人間が整理する。
+  - realtime のマークのテストは流さない(VS Code の負荷で落ちる)。全体のテストは `-m "not realtime"` で流す。実時間のテストは人間が Terminal.app から流す。
 
 ## Git の運用
 - ブランチは main のみ。

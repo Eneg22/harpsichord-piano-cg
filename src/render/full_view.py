@@ -1,6 +1,7 @@
 """E1a: 88 鍵の表示のウィンドウ(--mode full)。休止の姿勢を見せるだけ(物理は動かさない、弾けない)。
 
-実行:  .venv/bin/python -m src.physics.keyboard_gui --mode full --instrument piano [--camera 1|2|3] [--seconds N]
+実行:  .venv/bin/python -m src.physics.keyboard_gui --mode full --instrument piano|harpsichord [--camera 1|2|3] [--seconds N]
+       E1b: --instrument harpsichord = ハプシコード 61 鍵(F1〜F6。カメラは spec/view.yaml の harpsichord.keys61)
 キー:  1・2・3 = カメラ(spec/view.yaml の piano.keys88。動画の書き出しと同じ値)
        V = 今のカメラの値を spec/view.yaml にそのまま貼れる 1 行で端末に出す
        マウスでの視点の操作は PyBullet の標準のまま。ほかのキーは何もしない(標準のショートカットも無効)。
@@ -28,14 +29,15 @@ def main_full(args) -> None:
                  p.COV_ENABLE_DEPTH_BUFFER_PREVIEW, p.COV_ENABLE_SEGMENTATION_MARK_PREVIEW):
         p.configureDebugVisualizer(flag, 0)
     p.configureDebugVisualizer(p.COV_ENABLE_RENDERING, 0)
-    print("building 88 keys (about 30 s in the GUI) ...", flush=True)
-    kbd = scene.build_full_scene(cid)
-    view = scene.load_full_view()
+    inst = getattr(args, "instrument", "piano") or "piano"
+    print(f"building {'61 harpsichord' if inst == 'harpsichord' else '88 piano'} keys (about 30 s in the GUI) ...", flush=True)
+    kbd = scene.build_full_scene(cid, inst)
+    view = scene.load_full_view(instrument=inst)
     cam = getattr(args, "camera", 1) or 1
     p.resetDebugVisualizerCamera(**scene.gui_camera(view, cam))
     p.configureDebugVisualizer(p.COV_ENABLE_RENDERING, 1)
     lay = kbd.kb
-    print(f"E1a full: piano {kbd.n} keys {kbd.note_name(0)}..{kbd.note_name(kbd.n - 1)} "
+    print(f"full: {inst} {kbd.n} keys {kbd.note_name(0)}..{kbd.note_name(kbd.n - 1)} "
           f"(white {sum(not lay.is_sharp(k) for k in range(kbd.n))}, black {sum(lay.is_sharp(k) for k in range(kbd.n))}), "
           f"rest pose, no physics. built in {time.perf_counter() - t0:.1f} s", flush=True)
     print("keys: 1 2 3 = camera | V = print camera line for spec/view.yaml | mouse = PyBullet default", flush=True)
@@ -49,7 +51,8 @@ def main_full(args) -> None:
                     cam = n
                     p.resetDebugVisualizerCamera(**scene.gui_camera(view, cam))
             if keys.get(V_KEY, 0) & p.KEY_WAS_TRIGGERED:
-                print("camera (copy into spec/view.yaml, piano.keys88):  " + scene.camera_line(cam), flush=True)
+                print(f"camera (copy into spec/view.yaml, {inst}.{scene.VIEW_KEY[inst]}):  "
+                      + scene.camera_line(cam, inst), flush=True)
             if args.seconds and time.perf_counter() - t_start >= args.seconds:
                 reason = f"--seconds {args.seconds:g}"
                 break

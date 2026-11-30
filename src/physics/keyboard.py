@@ -258,10 +258,9 @@ class Keyboard:
         """1 鍵分(鍵・ジャック・ダンパー・タング・爪・弦・レール)を組み立てる。鍵ごとに変えるのは位置と見た目の弦の長さ。"""
         kb = self.kb
         y = kb.key_y(k)
-        length = string_length(jp.string_length, k, kb.string_exp)
-        # 弦の中心をジャックから (0.5 − 弾く位置の割合)·L だけ奥へ: ジャックがナットから L·pluck_fraction の位置に来る(見た目)
+        length, center_x = self.string_geometry(k, jp)
         jp_k = dataclasses.replace(
-            jp, string_length=length, string_center_x=(0.5 - kb.pluck_fraction) * length,
+            jp, string_length=length, string_center_x=center_x,
             rail_length=kb.pitch if kb.rail_per_key else jp.rail_length)
         if kb.is_sharp(k):
             # 頭は鍵ごとに横の位置が違うので、共通の黒鍵(上物・鉛)に鍵 k の頭を足す。質量 0 なので釣り合いは変わらない
@@ -271,6 +270,12 @@ class Keyboard:
             return KeyJackAssembly(kp_k, self.sim, jp_k, self.cid, pp, tp,
                                    pivot_xy=(self.balance.pivot_dx, y), wood_rgba=SHARP_WOOD_RGBA)
         return KeyJackAssembly(natural_key_params(kp, kb, k), self.sim, jp_k, self.cid, pp, tp, pivot_xy=(0.0, y))
+
+    def string_geometry(self, k: int, jp) -> tuple[float, float]:
+        """鍵 k の見た目の弦の (長さ, ジャックから弦の中心までの x) [m]。E1b の 61 鍵が低音の長さを替える。
+        弦の中心をジャックから (0.5 − 弾く位置の割合)·L だけ奥へ: ジャックがナットから L·pluck_fraction の位置に来る(見た目)。"""
+        length = string_length(jp.string_length, k, self.kb.string_exp)
+        return length, (0.5 - self.kb.pluck_fraction) * length
 
     def _set_collision_groups(self) -> None:
         """鍵 k の部品どうしだけが当たるようにする(上の説明)。ビット k をグループとマスクの両方に入れる。"""

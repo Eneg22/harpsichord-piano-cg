@@ -145,6 +145,32 @@ class WaveguideParams:
     #   load_waveguide_params(k1=True)(= 演奏の既定。src/audio/synths.py の load_synth_params)で spec の output を使う。音色は変えない
     master_gain_db: float = 0.0
     limiter: LimiterParams = LimiterParams()
+    # E1b: 61 鍵(F1〜F6)へ広げる規則(spec/audio/harpsichord61.yaml、src/audio/harpsichord61.py)。
+    #   既定はすべて無効 = 13 鍵の音・ピアノの弦のまま。ref_lo_midi〜ref_hi_midi(MIDI)の鍵は今の値のまま、外側の鍵だけを
+    #   「範囲の端の鍵との周波数の比 r」(pitch_ratio)で変える。
+    ref_lo_midi: int | None = None
+    ref_hi_midi: int | None = None
+    T60_max: float = 0.0               # T60(f) の上限 [s](0 = なし)。低い倍音の T60 の法則が長くなりすぎないように
+    bass_fast_T60_exp: float = 0.0     # 範囲より低い鍵: V の fast_T60 × r^(−この値)(低音ほど 2 段目までが長い)
+    beat_follow_pitch: bool = False    # 範囲の外: うなりの周波数 × r(2 本のずれをセントで一定にする)
+    fir_follow_pitch: bool = False     # 範囲の外: 損失 FIR の半分の次数 ÷ r(1 周期に対する長さをそろえる)
+    polarity_by_midi: bool = False     # A3 の極性の交代を「鍵の番号」でなく MIDI 番号の偶奇で決める(C4 = 偶数 = 13 鍵と同じ)
+
+    def pitch_ratio(self, key: int) -> float:
+        """E1b: 鍵の周波数 ÷ 範囲の端の鍵の周波数(範囲の中、または範囲なしなら 1)。平均律の比。"""
+        m = self.lowest_midi + key
+        if self.ref_lo_midi is not None and m < self.ref_lo_midi:
+            return 2.0 ** ((m - self.ref_lo_midi) / 12.0)
+        if self.ref_hi_midi is not None and m > self.ref_hi_midi:
+            return 2.0 ** ((m - self.ref_hi_midi) / 12.0)
+        return 1.0
+
+    def fir_half_for(self, key: int) -> int:
+        """E1b: 鍵の損失 FIR の半分の次数。範囲の外では周期に比例(低音は長く、高音は短く。高音は 1 周期に収めるため)。"""
+        r = self.pitch_ratio(key)
+        if not self.fir_follow_pitch or r == 1.0:
+            return self.fir_half
+        return max(4, int(round(self.fir_half / r)))
 
     @property
     def damper_release(self) -> float:
@@ -162,6 +188,8 @@ class WaveguideParams:
         T = self.T60_1k * (f / 1000.0) ** (-self.T60_exp)
         if self.T60_hf_knee > 0 and self.T60_hf_exp != 0:
             T = T * np.maximum(f / self.T60_hf_knee, 1.0) ** self.T60_hf_exp   # A3: 高い倍音の補正(spec の decay)
+        if self.T60_max > 0:
+            T = np.minimum(T, self.T60_max)   # E1b: 上限(13 鍵の C4〜C5 の倍音は 15.6 s 以下なので効かない)
         return T
 
 
@@ -291,6 +319,12 @@ def polarizations(key: int, p: WaveguideParams) -> list[Polarization]:
     mix = p.beat_mix * p.mix_scale * rng.uniform(1 - p.mix_spread, 1 + p.mix_spread)
     b_scale = 1.0 + rng.uniform(-p.B_spread, p.B_spread)
     fast = p.fast_T60 * math.exp(rng.uniform(-1, 1) * math.log1p(p.fast_T60_spread))
+    r = p.pitch_ratio(key)          # E1b: 範囲の外の鍵だけ(範囲の中・既定では 1。乱数の引き方は変えない)
+    if r != 1.0:
+        if p.beat_follow_pitch:
+            beat *= r
+        if r < 1.0 and p.bass_fast_T60_exp:
+            fast *= r ** (-p.bass_fast_T60_exp)
     return [Polarization("V", -beat / 2, 1.0, fast, 1.0, 1.0 / (1 + mix)),
             Polarization("H", +beat / 2, b_scale, None, p.slow_T60_scale, mix / (1 + mix))]
 
@@ -465,7 +499,7 @@ def design_string(fs: float, key: int, p: WaveguideParams, pol: Polarization | N
     B = B0 * pol.B_scale
     # A2: 第 1 倍音を、A1 の第 1 倍音 f0·√(1+B0) から shift_hz ずらす(B を変えた H でも基準は同じ)
     f0 = (f0 * math.sqrt(1 + B0) + pol.shift_hz) / math.sqrt(1 + B)
-    half = p.fir_half
+    half = p.fir_half_for(key)      # E1b: 範囲の外では周期に比例(既定は p.fir_half のまま)
     nmax = int(0.5 * fs // f0)
     n = np.arange(1, nmax + 1)
     if p.dispersion:
@@ -496,7 +530,8 @@ def design_string(fs: float, key: int, p: WaveguideParams, pol: Polarization | N
         per = exc
     dexc = np.diff(per, prepend=per[-1])
     g0 = p.rms / float(np.sqrt(np.mean(dexc ** 2)))     # 鍵全体の出力の倍率(重みを掛ける前)
-    sign = -1.0 if (p.alternate_polarity and key % 2) else 1.0
+    parity = (p.lowest_midi + key) if p.polarity_by_midi else key   # E1b: 61 鍵では MIDI の偶奇(C4〜C5 は 13 鍵と同じ符号)
+    sign = -1.0 if (p.alternate_polarity and parity % 2) else 1.0
     gain = g0 * pol.weight * sign
     dry = np.zeros(0)
     if p.noise_mode != "off" and p.noise_level > 0:
@@ -750,7 +785,10 @@ class FourFootRank:
                      T60_1k=p8.T60_1k * p8.four_ft_T60_scale, fast_T60=p8.fast_T60 * p8.four_ft_T60_scale,
                      low_partial_db=0.0,
                      soundboard=SoundboardParams(), mech=MechanismParams(), four_ft_db=None,
-                     master_gain_db=0.0, limiter=LimiterParams())   # 全体の音量・リミッターは 8' の側で 1 回だけ
+                     master_gain_db=0.0, limiter=LimiterParams(),   # 全体の音量・リミッターは 8' の側で 1 回だけ
+                     # E1b: 今のままにする範囲も 1 オクターブ上へ(13 鍵の 4' = MIDI 72〜84 が今の値のまま)
+                     ref_lo_midi=None if p8.ref_lo_midi is None else p8.ref_lo_midi + 12,
+                     ref_hi_midi=None if p8.ref_hi_midi is None else p8.ref_hi_midi + 12)
         self.syn = WaveguideSynth(fs, p4)
 
     def handle(self, ev: Event) -> None:

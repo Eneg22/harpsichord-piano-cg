@@ -6,6 +6,8 @@
   リミッターで −1 dBFS 以下になっているので何もしない(src/audio/dual.py の説明)。ここではピアノの音源だけを回す。
 音を出す鍵: A0〜C8(MIDI 21〜108)。音源の鍵の番号 0〜87 に直す(to_keys88)。範囲の外の鍵のイベントは数えて捨てる。
   ペダルのイベントは鍵によらず通す(どの鍵の検出器から出るかに意味はない)。
+E1b: ハプシコード 61 鍵(F1〜F6、MIDI 29〜89)は to_keys61 と synth_params_harpsichord(src/audio/harpsichord61.py)。
+  render は音源の型で選ぶので同じ関数を使う。
 置き方: イベントを t_sim のサンプルに置く(piano_unison.render_offline と同じ)。実時間ではブロックの境目で handle する
   (音声のコールバックが受け取った時点)ので、そこだけが違う(物理 → 音の遅れ 約 7 ms と、ブロック内の位置)。
 """
@@ -40,6 +42,27 @@ def to_keys88(events: list[Event]) -> tuple[list[Event], int]:
         else:
             dropped += 1
     return out, dropped
+
+
+HARP_LOW, HARP_HIGH = 29, 89      # E1b: ハプシコードの音を出す MIDI の範囲(F1〜F6)
+
+
+def to_keys61(events: list[Event]) -> tuple[list[Event], int]:
+    """E1b: (音源に渡すイベント(鍵の番号 0〜60 = F1〜F6), 落とした数)。入力の key_id は MIDI のノート番号。"""
+    out, dropped = [], 0
+    for e in events:
+        if HARP_LOW <= e.key_id <= HARP_HIGH:
+            k = e.key_id - HARP_LOW
+            out.append(replace(e, key_id=k, string_id=k))
+        else:
+            dropped += 1
+    return out, dropped
+
+
+def synth_params_harpsichord():
+    """E1b: ハプシコード 61 鍵の音のパラメータ(組み立てに 約 7 秒)。"""
+    from src.audio.harpsichord61 import load_harpsichord61_params
+    return load_harpsichord61_params()
 
 
 def synth_params():

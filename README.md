@@ -10,7 +10,7 @@
 | モード | 内容 |
 |---|---|
 | 演奏モード | 13 鍵(C4〜C5)を PC キーボードで実時間に弾く。Tab でハープシコード ⇔ ピアノ |
-| 88 鍵の表示 | ピアノ 88 鍵の模型を見る(弾けない) |
+| 88 鍵の表示 | ピアノ 88 鍵・ハープシコード 61 鍵の模型を見る(弾けない) |
 | 動画の書き出し | 曲を先に最後まで計算し、音付きの MP4 を書き出す |
 
 ## 必要なもの
@@ -32,11 +32,13 @@ macOS では `pip install pybullet` のビルドが失敗するため、pybullet
 .venv/bin/python -m src.physics.keyboard_gui
 .venv/bin/python -m src.physics.keyboard_gui --instrument piano
 
-# 88 鍵の表示
+# 88 鍵(61 鍵)の表示
 .venv/bin/python -m src.physics.keyboard_gui --mode full --instrument piano
+.venv/bin/python -m src.physics.keyboard_gui --mode full --instrument harpsichord
 
 # 動画の書き出し(試し弾きの楽譜)
-.venv/bin/python -m src.render.auto_video --instrument piano --demo --out demo.mp4
+.venv/bin/python -m src.render.auto_video --instrument piano --demo --out demo_piano.mp4
+.venv/bin/python -m src.render.auto_video --instrument harpsichord --demo --out demo_harpsichord.mp4
 ```
 
 ### 演奏モードのキー
@@ -74,7 +76,7 @@ macOS では `pip install pybullet` のビルドが失敗するため、pybullet
 ## 状況
 
 - 演奏モード(13 鍵)のハープシコードとピアノ: 完成
-- 88 鍵の動画の書き出し: ピアノは全音域の音まで完成。ハープシコード 61 鍵と MIDI ファイルの読み込みはこれから
+- 動画の書き出し: ピアノ 88 鍵(全音域の音)とハープシコード 61 鍵(F1〜F6)が完成。MIDI ファイルの読み込みはこれから
 
 ## 資料と参照音
 

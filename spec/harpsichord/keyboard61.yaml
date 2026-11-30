@@ -1,0 +1,33 @@
+# ハプシコード 61 鍵(F1〜F6、MIDI 29〜89)の配置仕様書 — E1b(表示と動画の書き出しだけが使う。演奏モードの 13 鍵は keyboard.yaml のまま)
+#
+# 単位・書式は keyboard.yaml と同じ(キー名の末尾が単位。src/physics/units.py で SI に変換)。
+# 並べ方・頭の形・色・黒鍵の釣り合い・弦の高音側の長さの式・レールは keyboard.yaml の値をそのまま使う
+#   (src/physics/keyboard61.py が keyboard.yaml を読み、鍵の数と最低音だけをここの値に替える)。
+# 簡略化(E1b の指示、assumed): 61 鍵の機構はすべて今の C4 の値(key / jack / plectrum / tongue.yaml)。黒鍵は今の黒鍵の値。
+#   実物は低音ほど鍵が長く、弦が太く長い。ここでは見た目の弦の長さだけを変える(弦は固定の物体で、衝突は爪・ダンパーの近くしか使わない)。
+#   実時間で動かさないので、鍵を眠らせる対策は入れない。物理と描画で同じ並べ方(ピアノ 88 鍵の spread は使わない)。
+
+lowest_midi_count:
+  value: 29
+  assumed: false   # 鍵 0 = F1(MIDI 29)。鍵 k は MIDI 29 + k(鍵の番号は MIDI のノート番号で受け取る。C4 = 鍵 31)
+keys_count:
+  value: 61
+  assumed: false   # F1〜F6(白鍵 36、黒鍵 25)
+
+collision_bit_cycle_count:
+  value: 8
+  assumed: false   # 設計上の値。衝突のグループ・マスクのビット(keyboard.py の _set_collision_groups は鍵 k にビット k)を 8 鍵ごとに使い回す。
+                   # pybullet のビットは符号付き 32 ビットで、1 << 31 は使えない(CLAUDE.md)ので 61 鍵には足りない。
+                   # 鍵 k と鍵 k+8 は同じビットになるが、横に 110 mm(13.71 mm × 8)離れている。1 鍵の部品の横の幅は
+                   # ジャック・ダンパーで約 ±12 mm、鍵の胴 13 mm なので、外接箱が重ならず当たらない。
+
+strings_bass:
+  # 見た目の弦の長さ(C4 より下だけ。C4 から上は keyboard.yaml の strings のまま: L = 700 mm · 2^(−k/12))。
+  scaling_exponent_coef:
+    value: 0.5
+    assumed: true    # C4 より下は L = L_C4 · 2^(−0.5·k/12)(k < 0)。純正(1.0)のままでは F1 が 4.2 m になる。実物の低音は張力・太さを
+                     # 変えて短く詰める(F1 で 1.6〜1.9 m 程度とされる。未確認)。0.5 で F1 = 1.71 m、F2 = 1.21 m、F3 = 0.86 m
+  max_front_mm:
+    value: 105
+    assumed: true    # ジャック(弾く点)から弦の手前の端(ナット)までの長さの上限。keyboard.yaml の pluck_fraction(0.15)× L のままだと、
+                     # F1 で 257 mm 手前まで弦が伸び、鍵の頭の上に出る。C4 の値(0.15 × 700 = 105 mm)で止める(低音ほど弾く位置が端に寄る)

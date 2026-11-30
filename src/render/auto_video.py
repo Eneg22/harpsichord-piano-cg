@@ -6,6 +6,9 @@
   --seconds N   先頭の N 秒だけ(試し用)
   --supersample 2 倍の大きさで描いて縮める(ギザギザを減らす)
   --workers     フレームを描くプロセスの数(既定 = CPU の数 − 2)
+E1b: --instrument harpsichord = ハプシコード 61 鍵(F1〜F6)。試し弾きは score.harpsichord_demo_score、物理は
+  record.run_physics_harpsichord、音は src/audio/harpsichord61.py(audio_export.to_keys61)、カメラは spec/view.yaml の harpsichord.keys61。
+  段の流れはピアノと同じ。
 
 段(どれも実時間の待ちなし。各段の時間と進み具合を端末に出す):
   ① 物理: 88 鍵の DIRECT で楽譜を最後まで回す(record.run_physics)→ <out>_poses.npz(フレームごとの姿勢と全イベント)
@@ -22,7 +25,6 @@ import multiprocessing as mp
 import os
 import shutil
 import subprocess
-import sys
 import time
 from pathlib import Path
 
@@ -41,13 +43,13 @@ def log(msg: str) -> None:
 _W: dict = {}
 
 
-def _worker_init(npz: str, width: int, height: int, ss: int, camera: int) -> None:
+def _worker_init(npz: str, width: int, height: int, ss: int, camera: int, instrument: str = "piano") -> None:
     import signal
     signal.signal(signal.SIGINT, signal.SIG_IGN)   # Ctrl+C は親が受けて止める
     from .frames import Renderer
     with np.load(npz) as z:
         _W["poses"] = z["poses"]
-    _W["r"] = Renderer("tiny", width, height, ss, camera)
+    _W["r"] = Renderer("tiny", width, height, ss, camera, instrument=instrument)
 
 
 def _worker_frame(i: int) -> bytes:
@@ -64,13 +66,13 @@ def ffmpeg_cmd(out: Path, wav: Path, w: int, h: int, fps: float) -> list[str]:
 
 
 def render_video(npz: Path, wav: Path, out: Path, n_frames: int, width: int, height: int, fps: float, ss: int,
-                 camera: int, workers: int) -> dict:
+                 camera: int, workers: int, instrument: str = "piano") -> dict:
     proc = subprocess.Popen(ffmpeg_cmd(out, wav, width, height, fps), stdin=subprocess.PIPE)
     t0 = time.perf_counter()
     ctx = mp.get_context("spawn")
     done = 0
     try:
-        with ctx.Pool(workers, initializer=_worker_init, initargs=(str(npz), width, height, ss, camera)) as pool:
+        with ctx.Pool(workers, initializer=_worker_init, initargs=(str(npz), width, height, ss, camera, instrument)) as pool:
             for buf in pool.imap(_worker_frame, range(n_frames), chunksize=1):   # imap は順番どおりに返す
                 proc.stdin.write(buf)
                 done += 1
@@ -102,9 +104,7 @@ def main(argv=None) -> None:
     ap.add_argument("--seconds", type=float, default=None)
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 4) - 2))
     args = ap.parse_args(argv)
-    if args.instrument == "harpsichord":
-        print("ハプシコード(61 鍵)の動画は E1b で対応します。今は --instrument piano だけです。")
-        sys.exit(2)
+    harp = args.instrument == "harpsichord"     # E1b: ハプシコード 61 鍵
     if not args.demo:
         ap.error("今は --demo(組み込みの試し弾き)だけ。MIDI ファイルの読み込みは M1")
     if shutil.which("ffmpeg") is None:
@@ -116,9 +116,9 @@ def main(argv=None) -> None:
     npz, wav = out.with_name(out.stem + "_poses.npz"), out.with_suffix(".wav")
 
     from . import audio_export as A
-    from .record import run_physics
-    from .score import demo_score, truncate
-    score = demo_score()
+    from .record import run_physics, run_physics_harpsichord
+    from .score import demo_score, harpsichord_demo_score, truncate
+    score = harpsichord_demo_score() if harp else demo_score()
     if args.seconds:
         score = truncate(score, args.seconds)
     T: dict = {}
@@ -129,30 +129,33 @@ def main(argv=None) -> None:
     t0 = time.perf_counter()
 
     def prog(t, L, awake):
-        log(f"  [physics] {t:5.1f}/{L:.1f} s  awake {awake:2d}  {time.perf_counter() - t0:5.1f} s elapsed")
-    rec = run_physics(score, fps=args.fps, progress=prog)
+        log(f"  [physics] {t:5.1f}/{L:.1f} s  {'pressed' if harp else 'awake'} {awake:2d}  "
+            f"{time.perf_counter() - t0:5.1f} s elapsed")
+    rec = (run_physics_harpsichord if harp else run_physics)(score, fps=args.fps, progress=prog)
     rec.save(npz)
     T["physics"] = time.perf_counter() - t0
     from src.events.types import EventKind
     log(f"① physics {T['physics']:.1f} s (step mean {rec.step_us.mean():.0f} us, max {rec.step_us.max():.0f} us), "
-        f"hammer_strike {rec.count(EventKind.HAMMER_STRIKE)}/{len(score.notes)} notes, frames {len(rec.t_frames)} "
+        f"{'pluck' if harp else 'hammer_strike'} {rec.count(EventKind.PLUCK if harp else EventKind.HAMMER_STRIKE)}"
+        f"/{len(score.notes)} notes, frames {len(rec.t_frames)} "
         f"-> {npz} ({npz.stat().st_size / 1e6:.1f} MB)")
 
     # ② 音
     t0 = time.perf_counter()
-    evs, dropped = A.to_keys88(rec.events)
-    y = A.render(evs, score.length, progress=lambda t, L: log(f"  [audio] {t:5.1f}/{L:.1f} s"))
+    evs, dropped = A.to_keys61(rec.events) if harp else A.to_keys88(rec.events)
+    y = A.render(evs, score.length, params=A.synth_params_harpsichord() if harp else None,
+                 progress=lambda t, L: log(f"  [audio] {t:5.1f}/{L:.1f} s"))
     A.write_wav24(wav, y)
     T["audio"] = time.perf_counter() - t0
-    log(f"② audio {T['audio']:.1f} s: {len(evs)} events to synth, {dropped} dropped (not A0..C8), "
-        f"peak {20 * np.log10(max(1e-12, float(np.abs(y).max()))):.1f} dBFS -> {wav}")
+    log(f"② audio {T['audio']:.1f} s: {len(evs)} events to synth, {dropped} dropped "
+        f"(not {'F1..F6' if harp else 'A0..C8'}), peak {20 * np.log10(max(1e-12, float(np.abs(y).max()))):.1f} dBFS -> {wav}")
 
     # ③ ④ 絵と ffmpeg
     log(f"③ frames: {len(rec.t_frames)} x {args.width}x{args.height} (supersample {args.supersample}), "
         f"camera {args.camera}, {args.workers} workers")
     t0 = time.perf_counter()
     r = render_video(npz, wav, out, len(rec.t_frames), args.width, args.height, args.fps, args.supersample,
-                     args.camera, args.workers)
+                     args.camera, args.workers, args.instrument)
     T["frames+ffmpeg"] = time.perf_counter() - t0
     T["total"] = time.perf_counter() - t_all
     log(f"④ ffmpeg (after last frame) {r['ffmpeg_tail_s']:.1f} s -> {out} ({out.stat().st_size / 1e6:.1f} MB)")

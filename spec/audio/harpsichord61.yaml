@@ -1,0 +1,55 @@
+# E1b: ハプシコード 61 鍵(F1〜F6、MIDI 29〜89)の音。動画の書き出しだけが使う(演奏モードの 13 鍵は waveguide_string.yaml のまま)。
+#
+# 方針(人間の判断、E1b): 録音の解析をせず、今の C4〜C5 の音(waveguide_string.yaml、human_v1 + K1 の出力)から簡単な規則で
+#   全音域に広げる。合わせ込みはしない(全体の音量の倍率だけ決める)。
+# 読み方(src/audio/harpsichord61.py): waveguide_string.yaml を k1=True で読み、鍵の数・最低音と下の規則だけを替える。
+#   ref の範囲(C4〜C5)の鍵は 13 鍵の音源と同じ値(差 0。tests/test_e1b_harpsichord61.py)。
+#   規則は「範囲の端の鍵との周波数の比 r」(C4 より下は f/f_C4 < 1、C5 より上は f/f_C5 > 1)で書く(src/audio/waveguide.py の pitch_ratio)。
+# そのまま全鍵に使うもの(値は waveguide_string.yaml): 音高(A4 = 440 Hz の平均律。ストレッチなし)、B の法則(f0 の 1.67 乗)、
+#   倍音の T60 の法則(倍音の周波数の −0.75 乗)、弾く位置 β と励振の形・こすれ音、ダンパー(80 ms)、響板、機構音、
+#   4'(全鍵 −2 dB、1 オクターブ上。F6 の 4' は F7)、出力のリミッター。
+#   法則がそのまま全音域に効くので、低音ほど長く鳴り(倍音の周波数が低い)、高音ほど B が大きい。
+
+keys:
+  lowest_midi_count:
+    value: 29
+    assumed: false   # F1(指示。ハプシコードの標準的な 5 オクターブ F1〜F6)
+  keys_count:
+    value: 61
+    assumed: false   # F1〜F6(白鍵 36・黒鍵 25)
+
+reference:
+  # この範囲の鍵は今の値のまま(13 鍵の C4〜C5)
+  lo_midi_count:
+    value: 60
+    assumed: false
+  hi_midi_count:
+    value: 72
+    assumed: false
+
+rules:
+  T60_max_s:
+    value: 30.0
+    assumed: true    # 倍音の T60 の法則 5.73 s·(f/1 kHz)^−0.75 は低い周波数で長くなりすぎる(F1 の第 1 倍音 43.7 Hz で 60 s、H の偏波は ×1.3 で 78 s)。
+                     # 上限 30 s(ハプシコードの低音の音は数十秒残るとされるが、確かめていない)。法則が 30 s を超えるのは 110 Hz 未満
+                     # (8' の A2 より下の第 1 倍音)だけで、C4〜C5 の倍音(261 Hz 以上、15.6 s 以下)には効かない
+  bass_fast_T60_exponent_coef:
+    value: 0.75
+    assumed: true    # 2 段の減衰の 1 段目(V の偏波に足す損失 fast_T60 = 2.5 s)を、C4 より低い鍵で r^−0.75 倍にする
+                     # (倍音の T60 の法則と同じ指数。F1 で 9.6 s、C3 で 4.2 s)。低音ほど 1 段目も長い、という仮定。高音は今のまま
+  beat_follow_pitch: true
+                     # assumed: 2 偏波のうなりの周波数(C4〜C5 で 0.12〜0.30 Hz)を、範囲の外では r 倍にする(2 本のずれをセントで一定に
+                     # = 約 0.8〜2 セント)。F1 で 0.02〜0.05 Hz(ゆっくり)、F6 で 0.32〜0.80 Hz
+  fir_follow_pitch: true
+                     # 設計上の値: 損失 FIR の半分の次数(8' 32、4' 16)を、範囲の外では 1/r 倍にする(1 周期に対する長さをそろえる)。
+                     # 高音: そのままでは 1 周期(F6 の 8' で 34 サンプル、4' の F7 で 17 サンプル @48 kHz)に FIR が収まらない
+                     #   (13 鍵の 4' で C6 の T60 が壊れたのと同じ。waveguide_string.yaml の four_foot)。F6 の 8' で 12、4' で 6。
+                     # 低音: 周波数の分解能(fs / タップ数)が倍音の間隔より粗くなり、低い倍音の T60 の形を作れないので長くする。F1 で 192
+  polarity_by_midi: true
+                     # 設計上の値: A3 の極性の交代(奇数番目の鍵を反転)を MIDI 番号の偶奇で決める(13 鍵の鍵の番号 k = MIDI − 60 と同じ偶奇)
+
+output:
+  master_gain_db:
+    value: 6.6
+    assumed: true    # 全体の音量。13 鍵と同じ値のまま(F1〜F6 の半音階、1 音 0.5 s で −24 LUFS ± 0.5 になったため。
+                     # tests/output/e1b/summary.txt。13 鍵の値は waveguide_string.yaml の output.master_gain = 6.6)
