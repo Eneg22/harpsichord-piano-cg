@@ -6,7 +6,11 @@
   <sub>▲ ピアノの機構 1鍵盤 </sub>
 </div>
 
+| ハープシコード演奏 | ピアノ演奏 | 
+| :---: | :---: |
+|https://github.com/user-attachments/assets/857802f0-5acf-4322-b44f-1e46d61d9028  |  https://github.com/user-attachments/assets/d040fa59-fe19-4d53-baa5-e9fc84a732dc|
 
+## 概要
 ハープシコードとピアノの鍵盤・アクションを PyBullet で物理シミュレーションし、その動きから音を合成して演奏できるようにするプロジェクトです。
 
 - **物理**: PyBullet(1 ms 刻み)で鍵・ジャック・ハンマー・ダンパーなどの機構を動かし、打弦などの「イベント」を取り出す
@@ -47,10 +51,6 @@ macOS では `pip install pybullet` のビルドが失敗するため、pybullet
 .venv/bin/python -m src.render.auto_video --instrument piano --demo --out renders/demo_piano.mp4
 .venv/bin/python -m src.render.auto_video --instrument harpsichord --demo --out renders/demo_harpsichord.mp4
 ```
-
-| ハープシコード演奏 | ピアノ演奏 | 
-| :---: | :---: |
-|https://github.com/user-attachments/assets/857802f0-5acf-4322-b44f-1e46d61d9028  |  https://github.com/user-attachments/assets/d040fa59-fe19-4d53-baa5-e9fc84a732dc|
 
 ### 演奏モードのキー
 
