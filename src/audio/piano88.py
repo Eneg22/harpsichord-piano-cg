@@ -14,7 +14,9 @@
   駒・損失: 13 鍵の式(C4 の値 × (f1/f1_C4)^指数)× アンカーでつないだ log10 の倍率(fit の decay)
   ダンパー: G6〜C8 はなし(damper_touch・damper_lift を無視)
   出力:   鍵ごとの倍率 level_db、打弦の雑音の倍率 noise_db(fit の値と曲線)
-  E2c:    打弦の雑音と機構音に、音域ごとの倍率(spec の strike_noise.range_offset_db。今は全部 0)
+  E2c:    打弦の雑音と機構音に、音域ごとの倍率(spec の strike_noise.range_offset_db)
+  E2d:    弦の損失の周波数の傾き(T60_exp)も鍵ごと(fit の decay.T60_exp_delta をアンカーでつなぐ。C4〜C5 は 13 鍵の値)。
+          響板に 60 Hz 未満を下げる帯(fit の soundboard_sub。なければ帯なし = E2b と同じ)
 """
 from __future__ import annotations
 
@@ -140,6 +142,7 @@ class Piano88Params(UnisonParams):
     G_k: tuple = ()
     Kb_k: tuple = ()
     T60_1k_k: tuple = ()
+    T60_exp_k: tuple = ()                   # E2d: 弦の損失の周波数の傾き T60(f) ∝ f^(−T60_exp)(鍵ごと)
     fir_half_k: tuple = ()
     disp_fit_k: tuple = ()
     damper_k: tuple = ()
@@ -233,6 +236,9 @@ def load_piano88_params(fit: dict | None = None, **override) -> Piano88Params:
     G = base.G * r ** base.G_exp * 10.0 ** np.where(in13, 0.0, gcorr)
     Kb = base.K_b * r ** base.K_b_exp
     T60 = base.wg.T60_1k * r ** base.T60_exp_pitch * 10.0 ** np.where(in13, 0.0, tcorr)
+    # E2d: 損失の傾きの差(アンカーの間は直線。値がなければ 0 = 13 鍵と同じ傾き)
+    ecorr = anchor_interp(midi, dc["anchors_midi"], fd.get("T60_exp_delta", [0.0] * len(dc["anchors_midi"])), log=False)
+    T60_exp = base.wg.T60_exp + np.where(in13, 0.0, ecorr)
     P = 48000.0 / f1        # 1 周のサンプル数(48 kHz で決める。書き出しは 48 kHz 固定)
     hmax = int(dc["fir_half_max"])
     half = np.where(P >= 3 * hmax + 6, hmax, np.maximum(1, np.floor((P - 6) / 3))).astype(int)
@@ -255,16 +261,21 @@ def load_piano88_params(fit: dict | None = None, **override) -> Piano88Params:
     sb = sp["soundboard"]
     low_g = fit.get("soundboard_low_db", [0.0] * len(sb["low_freqs"]))
     s = base.soundboard.strength
-    board = replace(base.soundboard, freqs_hz=tuple(sb["low_freqs"]) + tuple(base.soundboard.freqs_hz),
-                    q=tuple(sb["low_q"]) + tuple(base.soundboard.q),
-                    gains_db=tuple(float(g) / s for g in low_g) + tuple(base.soundboard.gains_db))   # 低い帯は効き s を掛けた後の値
+    fq, qq, gg = list(sb["low_freqs"]), list(sb["low_q"]), [float(g) / s for g in low_g]   # 低い帯は効き s を掛けた後の値
+    sub = fit.get("soundboard_sub_db")
+    if sub:   # E2d: 60 Hz 未満を下げる帯(A0 の第 1・2 倍音)。fit になければ足さない(E2b と同じ 18 段)
+        fq = list(sb["sub_freqs"]) + fq
+        qq = list(sb["sub_q"]) + qq
+        gg = [float(g) / s for g in sub] + gg
+    board = replace(base.soundboard, freqs_hz=tuple(fq) + tuple(base.soundboard.freqs_hz),
+                    q=tuple(qq) + tuple(base.soundboard.q), gains_db=tuple(gg) + tuple(base.soundboard.gains_db))
 
     vel = tuple(fit.get("velocity_m_s", [np.nan, np.nan, np.nan, float(sp["velocity"]["v16"])]))
     T = lambda a: tuple(float(x) for x in a)                       # noqa: E731
     p = Piano88Params(**{f: getattr(base, f) for f in UnisonParams.__dataclass_fields__},)
     p = replace(p, wg=wg, f1_table=T(f1), base13=base, ns_k=tuple(int(n) for n in ns), detune_k=tuple(det),
                 hK_k=T(K), hp_k=T(pp), hmass_k=T(hmass), alpha_k=T(alpha), Z_k=T(Z), G_k=T(G), Kb_k=T(Kb),
-                T60_1k_k=T(T60), fir_half_k=tuple(int(h) for h in half), disp_fit_k=T(dfit),
+                T60_1k_k=T(T60), T60_exp_k=T(T60_exp), fir_half_k=tuple(int(h) for h in half), disp_fit_k=T(dfit),
                 damper_k=tuple(bool(d) for d in damper), level_db_k=T(level), noise_db_k=T(noise),
                 noise_mech_offset_db_k=T(nm_off),
                 velocity_m_s=vel, soundboard=board, vel_exp_k=T(vel_exp),
@@ -363,7 +374,8 @@ class Piano88Synth(UnisonSynth):
         本数より後ろの枠(j ≥ ns)は計算しないので、弦 0 の設計を入れておく(配列の形をそろえるだけ)。"""
         if j >= self.p.ns_k[k]:
             return self._d0[k]
-        wg = replace(self.p.wg, T60_1k=self.p.T60_1k_k[k], fir_half=self.p.fir_half_k[k], disp_fit_hz=self.p.disp_fit_k[k])
+        texp = self.p.T60_exp_k[k] if self.p.T60_exp_k else self.p.wg.T60_exp
+        wg = replace(self.p.wg, T60_1k=self.p.T60_1k_k[k], T60_exp=texp, fir_half=self.p.fir_half_k[k], disp_fit_hz=self.p.disp_fit_k[k])
         f1 = self.p.f1_table[k]
         shift = f1 * (2.0 ** (self.p.detune_k[k][j] / 1200.0) - 1.0)
         pol = Polarization("-", shift, 1.0, None, 1.0, 1.0)
