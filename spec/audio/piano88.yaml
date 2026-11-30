@@ -1,0 +1,112 @@
+# E2b: ピアノの全音域(88 鍵 A0〜C8)の音。動画の書き出し(src/render/audio_export.py)だけが使う。src/audio/piano88.py が読む。
+# 演奏モード(13 鍵 C4〜C5)の音は spec/audio/piano.yaml + tools/tone_presets/piano_human_v1.yaml のまま(このファイルは使わない)。
+#
+# 作り: 13 鍵の音源(src/audio/piano_unison.py。1 音に複数の弦 + 駒 + 響板 + 打弦の雑音 + 機構音)を、鍵ごとの値で 88 鍵に広げる。
+#   C4〜C5(MIDI 60〜72)の鍵は 13 鍵と同じ値(音高・B・ハンマー・駒・損失・調律のずれ・打点)。違うのは響板(下の soundboard の低い帯)だけ。
+#   それ以外の鍵の値は、音高の関数(下の各項目)と、合わせ込みの結果 spec/audio/piano88_fit.yaml(analysis/piano_e2b.py --fit が書く)。
+# 目標: analysis/targets/piano_targets.yaml の e2a_full_range(録音 Salamander の 30 音 × v4・v8・v12・v16)。
+# 音高の関数のつなぎ方: 「アンカー」(MIDI 番号と値)の間を MIDI 番号で直線につなぐ(正の量は log で)。MIDI 番号は log f にほぼ比例する。
+#   アンカーの外は、端のアンカーの値のまま(extrapolate と書いたものだけ延ばす)。
+# 単位: 周波数 Hz / 時間 s / 質量 g / 力 N / セント _cents / 無次元 _coef
+
+keys:
+  lowest_midi: 21     # A0
+  n_keys: 88          # 〜 C8(108)
+  same_as_13keys_midi: [60, 72]   # この範囲の鍵は 13 鍵(演奏モード)と同じ値
+
+pitch:
+  # 決定(E2b): 3 次の曲線(e2a_full_range.stretch.poly3_rel_A4、C8 の録音は外す)を目標にする。A4 = 0 の値なので、
+  # 録音の A4 の平均律からのずれ(f1_cents_vs_et440 = +0.4 セント)を足して絶対の音高にする。
+  # C4〜C5 は 13 鍵と同じ(PA0 で測った第 1 倍音)。曲線との差は 最大 3.8 セント(F#4)。summary.txt に表を出す。
+  # 駒のばねで下がる分の補正(鍵ごと)は spec/audio/piano88_fit.yaml の pitch_correction_cents(合成した第 1 倍音を測って直した値)
+  source: e2a_full_range.stretch.poly3_rel_A4
+
+inharmonicity:
+  # 決定(E2b): A0〜D#1 は B_low(第 2〜12 倍音)、F#1〜F#6 は PA0 と同じ定義の B。A6 から上は D#5〜F#6 の log B の傾きで延ばす。
+  # 30 音(測れない A6〜C8 を除く 24 音)の log10 B を MIDI 番号の 3 次式で当てはめた曲線を全鍵の目標にする
+  # (4・5 次でも残りの最大は 0.08・0.07 で変わらない。3 次で 0.09 = ±23 %)。曲線は analysis/piano_e2b.py が目標から毎回作る
+  # (目標の YAML が正。ここには写さない)。C4〜C5 は 13 鍵と同じ(PA0 の測った B)。
+  low_B_up_to_midi: 27        # D#1 まで B_low
+  extend_from_midi: 90        # F#6 から上は延ばす
+  extend_slope_midi: [75, 90] # D#5〜F#6 の傾き
+  poly_degree: 3
+  # 分散のフィルタを合わせる倍音: PA0 の B の測り方と同じく 40 本まで(9 kHz とどちらか小さい方)。
+  # 9 kHz まで全部(A0 で 333 本)に合わせると 1 本の設計に 2 分以上かかった(40 本では 0.06 s)。C4〜C5 は 34 本以下なので 13 鍵と同じ
+  fit_partials_max_count: {value: 40, assumed: false}
+
+strings:
+  # 決定(E2b、assumed: 典型値 + E2a の 2 段の減衰): 1 本 A0〜D1、2 本 D#1〜F#2、3 本 G2〜C8
+  two_from_midi: 27      # D#1
+  three_from_midi: 43    # G2
+  # 調律のずれ: 3 本は 13 鍵と同じ(spec/audio/piano.yaml の unison.detune × human_v1 の detune_scale)。2 本はその 1 本目と 3 本目、
+  # 1 本は 0。平均 0 にそろえる(セントで同じ → うなりは音が高いほど速い。低音の録音のうなりの周期は測っていない: assumed)
+
+damper:
+  # 決定(E2b): G6〜C8 の 18 鍵はダンパーなし。音の側で damper_touch・damper_lift を無視する(物理は全鍵にダンパーあり。変えない)
+  none_from_midi: 91     # G6
+  # ダンパーの効き(T60 0.25 s)は全鍵で 13 鍵と同じ(assumed。低音の実物のダンパーはもっと時間がかかると言われるが資料なし)
+
+hammer:
+  # 決定(E2b): Chaigne & Askenfelt (1994) Part II 表 I の C2・C7 の値(記憶の値。原本で未確認: docs/backlog.md「ハンマーの値の原本確認」)、
+  # C4〜C5 は今の値(piano_human_v1 の倍率を含む: K×1.7・p 2.65・質量×1.05)。「1 mm 押したときの力」F1 = K·(1 mm)^p と p と
+  # 1 本あたりの質量を MIDI 番号でつなぎ、K = F1 / (1 mm)^p。ハンマー全体の質量 = 1 本あたり × 弦の本数(13 鍵と同じ考え方)。
+  #   Part II(記憶): C2 質量 4.9 g・p 2.3・K 4.0e8(→ F1 50.4 N)、C4 2.97 g・2.5・4.5e9(142 N)、C7 2.2 g・3.0・1.0e12(1000 N)
+  # 代表の音(A0・C2・F#3・C6・A7)のアンカーは、強さの目標(v4 → v16 の音量の差・明るさの比)に合わせ込んだ値で上書きする
+  # (spec/audio/piano88_fit.yaml の hammer)。下は合わせ込みの前の値(C2・C4・C7 の直線の延長)。.nan = 13 鍵の値(human_v1)
+  anchors_midi:           [21,   36,   54,   60,   72,   84,    96,     105]
+  force_at_1mm_N:         {value: [17.9, 50.4, 174., .nan, .nan, 513.,  1000.,  1650.], assumed: true}
+  p_coef:                 {value: [2.08, 2.3,  2.56, .nan, .nan, 2.825, 3.0,    3.13],  assumed: true}
+  mass_per_string_g:      {value: [6.5,  4.9,  3.49, .nan, .nan, 2.62,  2.2,    1.93],  assumed: true}
+  fitted_midi: [21, 36, 54, 84, 105]    # 合わせ込むアンカー(代表の音)
+  # 打点(弦の長さに対する位置): C5 まで 0.12(13 鍵と同じ)、C7 で 1/16(Part II の記憶の値、assumed)。間は直線、外は端の値
+  contact_anchors_midi: [72, 96]
+  contact_pos_coef: {value: [0.12, 0.0625], assumed: true}
+
+string:
+  # 弦の特性インピーダンス Z = √(T·μ) [kg/s]。Part II の C2(T 750 N、35 g / 1.90 m → 3.72)と C7(750 N、0.467 g / 0.09 m → 1.97)、
+  # C4〜C5 は 13 鍵と同じ 2.06。log で直線につなぎ、C2 より下・C7 より上は同じ傾きで延ばす(A0 で 約 5.4)。assumed
+  Z_anchors_midi: [36, 60, 72, 96]
+  Z_coef: {value: [3.72, .nan, .nan, 1.97], assumed: true}     # .nan = 13 鍵の値
+  Z_extrapolate: true
+
+decay:
+  # 決定(E2b): 倍音ごとの損失を、E2a の「30 dB 下がる時間」(第 1〜6 倍音の和)と「あとの T60」(PA2 の当てはめ)のなめらかな曲線
+  # (log の 3 次式。外れの音を除く)に合わせる。
+  # 形は 13 鍵と同じ: 駒の G・K_b と弦の T60_1k を C4 の値 × (f1/f1_C4)^指数(spec/audio/piano.yaml の pitch_exp)で延ばし、
+  # 代表の音のアンカーで log10 の倍率を掛ける(spec/audio/piano88_fit.yaml の decay。C4〜C5 は 0 = 13 鍵と同じ)。
+  #   G(はじめの段の減衰)→ 30 dB 下がる時間、T60_1k(弦そのものの損失)→ あとの T60 に主に効く
+  anchors_midi: [21, 36, 54, 60, 72, 84, 105]
+  # 損失 FIR の半分の次数: 13 鍵と同じ 16。1 周が短い高音(1 周 P サンプル)では、FIR の遅れ(半分の次数)が 1 周に入らないので
+  # max(1, floor((P − 6)/3)) まで下げる(A7 で 2、C7 で 5)
+  fir_half_max_count: {value: 16, assumed: false}
+
+level:
+  # 鍵ごとの弦の出力の倍率 [dB](spec/audio/piano88_fit.yaml の level_db)。合成の v8 の強さのピークが、録音の v8 のピークの
+  # なめらかな曲線(3 次式)と同じだけ C4〜C5 の端から変わるように、鍵ごとに測って決める(C4〜C5 は 0)
+  curve_degree: 3
+
+velocity:
+  # 決定(E2b): 録音の強さと押す力(ハンマーの速さ)の対応は、今の C4 の対応を全鍵に使う(機構が全鍵同じため)。
+  # v16 ↔ 1000 gf(3.529 m/s、tools/piano_strike_table.yaml)。v4・v8・v12 は、今の C4(piano_human_v1)のピークが
+  # 録音の C4 と同じだけ v16 から下がる速さ(analysis/piano_e2b.py が求め、spec/audio/piano88_fit.yaml の velocity に書く)
+  v16_mm_per_s: {value: 3528.8, assumed: false}
+
+strike_noise:
+  # 決定(E2b): 打弦の雑音の大きさは音高で変える(録音の v8 の「打弦直後 20 ms の倍音以外 / 全体」[dB] の 3 次式の曲線。
+  # C3 より下は測れないので C3 の曲線の値)。形(帯の高さ・減衰)は 13 鍵と同じ。鍵の大きさは弦の倍率(level)にも合わせる。
+  # 鍵ごと: level_db + (曲線(m) − 曲線(C4〜C5 の端))。C4〜C5 は 0
+  floor_midi: 48         # C3
+  curve_degree: 3
+
+mechanism:
+  # 決定(E2b): 機構音(鍵の底・鍵の戻り)は全鍵同じ(spec/audio/piano.yaml の mechanism)
+  same_for_all_keys: true
+
+soundboard:
+  # 決定(E2b): 全 88 鍵を「今の 15 段(13 鍵と同じ、強さ human_v1 の 0.55)+ 250 Hz 未満の帯」に通す(別の経路にしない。
+  # B3 と C4 の継ぎ目を作らないため)。低い帯の高さは C2・C3 の倍音で合わせる(spec/audio/piano88_fit.yaml の soundboard_low)。
+  # 合わせ方は PA3 と同じ考え方: 0.1 s 後の 1/3 オクターブの「録音 v8 − 合成」の差。100 Hz〜1 kHz の平均を 0 にそろえる
+  low_freqs_hz: {value: [63.0, 125.0, 200.0], assumed: true}   # C2 の第 1・2・3 倍音、C3 の第 1・2 倍音のある 1/3 オクターブ
+  low_q_coef: {value: [4.3, 4.3, 4.3], assumed: true}          # 1/3 オクターブの幅。今の 15 段と同じ Q 2 では、200 Hz の帯(+9 dB)が
+                                                               # C4 の第 1 倍音(262 Hz)まで持ち上げ、C4〜C5 のピークが 約 +3 dB 変わった
+  low_gain_limit_db: {value: 12.0, assumed: true}

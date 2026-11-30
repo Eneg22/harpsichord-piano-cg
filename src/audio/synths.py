@@ -19,11 +19,15 @@ def load_synth_params() -> WaveguideParams:
 def make_synth(fs: float, params):
     """パラメータの型で音源を選ぶ。WaveguideParams = ハプシコード(src/audio/waveguide.py)、
     UnisonParams = ピアノ(1 音 3 本の弦 + 駒 + 響板。src/audio/piano_unison.py)、
-    DualParams = ハプシコードとピアノの 2 つ(K1。src/audio/dual.py)。"""
+    DualParams = ハプシコードとピアノの 2 つ(K1。src/audio/dual.py)、
+    Piano88Params = ピアノの 88 鍵(E2b。動画の書き出しだけ。src/audio/piano88.py)。"""
     from .dual import DualParams, DualSynth
+    from .piano88 import Piano88Params, Piano88Synth
     from .piano_unison import UnisonParams, UnisonSynth
     if isinstance(params, DualParams):           # K1: ハプシコードとピアノを 1 つの出力に
         return DualSynth(fs, params)
+    if isinstance(params, Piano88Params):        # E2b: 88 鍵(動画の書き出しだけ)。UnisonParams の子なので先に見る
+        return Piano88Synth(fs, params)
     if isinstance(params, UnisonParams):
         return UnisonSynth(fs, params)
     if isinstance(params, WaveguideParams):

@@ -1,11 +1,11 @@
-"""E1a: 記録したイベントから WAV を作る(sounddevice を使わず、実時間の音源と同じ部品をブロックごとに回す)。
+"""E1a・E2b: 記録したイベントから WAV を作る(sounddevice を使わず、実時間の音源と同じ部品をブロックごとに回す)。
 
-音源: 演奏の既定のピアノ(src/audio/piano_preset.load_with_preset = piano_human_v1 + PA6 の全体の音量 + リミッター)。
+音源(E2b): ピアノの 88 鍵(src/audio/piano88.py。C4〜C5 は演奏の既定 piano_human_v1 + PA6 の出力と同じ値、ほかの鍵は E2b の値。
+  響板だけは全鍵に 250 Hz 未満の帯を足したもの)。E1a では 13 鍵の音源で C4〜C5 以外を落としていた(to_c4c5。E2b で消した)。
   実時間の演奏では DualSynth の和のリミッター(先読みなし、−1 dBFS)も通るが、ピアノだけが鳴っているときはピアノの
   リミッターで −1 dBFS 以下になっているので何もしない(src/audio/dual.py の説明)。ここではピアノの音源だけを回す。
-音を出す鍵: C4〜C5(MIDI 60〜72。音源は 13 鍵)。音源に渡す前に、ほかの鍵のイベントを落とす(to_c4c5)。
-  UnisonSynth.handle は範囲外の鍵の弦を無視するが、打弦の雑音・機構音(board_sources・body_sources)にはどの鍵の
-  イベントも渡るため(E1a の前半の報告)。ペダルのイベントは鍵によらず通す(どの鍵の検出器から出るかに意味はない)。
+音を出す鍵: A0〜C8(MIDI 21〜108)。音源の鍵の番号 0〜87 に直す(to_keys88)。範囲の外の鍵のイベントは数えて捨てる。
+  ペダルのイベントは鍵によらず通す(どの鍵の検出器から出るかに意味はない)。
 置き方: イベントを t_sim のサンプルに置く(piano_unison.render_offline と同じ)。実時間ではブロックの境目で handle する
   (音声のコールバックが受け取った時点)ので、そこだけが違う(物理 → 音の遅れ 約 7 ms と、ブロック内の位置)。
 """
@@ -24,12 +24,12 @@ BLOCK = 128               # 1 回の render の長さ [サンプル]。実時間
                           # 音源は「鳴り終わった鍵の計算を止める」判定を render の呼び出しの最後に行うので(piano_unison.py)、
                           # ブロックの長さで止まる時刻が変わり、−100 dB 以下の残りがわずかに違う(512 では最大 3.8e-6 = −108 dBFS。E1a)。
                           # 実時間と同じ 128 にして、同じ回し方にそろえる。イベントの位置でも切る
-SOUND_LOW, SOUND_HIGH = 60, 72    # 音を出す MIDI の範囲(C4〜C5)
+SOUND_LOW, SOUND_HIGH = 21, 108   # 音を出す MIDI の範囲(A0〜C8。E2b。E1a は 60〜72)
 PEDAL_KINDS = (EventKind.PEDAL_DOWN, EventKind.PEDAL_UP)
 
 
-def to_c4c5(events: list[Event]) -> tuple[list[Event], int]:
-    """(音源に渡すイベント(鍵の番号 0〜12 = C4〜C5), 落とした数)。入力の key_id は MIDI のノート番号。"""
+def to_keys88(events: list[Event]) -> tuple[list[Event], int]:
+    """(音源に渡すイベント(鍵の番号 0〜87 = A0〜C8), 落とした数)。入力の key_id は MIDI のノート番号。"""
     out, dropped = [], 0
     for e in events:
         if e.kind in PEDAL_KINDS:
@@ -43,8 +43,9 @@ def to_c4c5(events: list[Event]) -> tuple[list[Event], int]:
 
 
 def synth_params():
-    from src.audio.piano_preset import load_with_preset
-    return load_with_preset(None)
+    """88 鍵の音のパラメータ(組み立てに 約 30 秒: 264 本の弦の設計)。"""
+    from src.audio.piano88 import load_piano88_params
+    return load_piano88_params()
 
 
 def render(events: list[Event], duration: float, fs: float = FS, params=None, block: int = BLOCK,

@@ -289,19 +289,25 @@ def _solve_delta3(a, bK, p, d0):
 def _render_unison(out, n, NS, active, buf, wpos, n_int, fir, n_fir, ap_a, ap_k, ap_z, th_a, th_z,
                    rho, rho_target, rho_step, rho_d, M, C, c_cnt, gap, be0_k, be1_k, al1_k, Sp, ybp,
                    gain, yprev, env, env_decay, silent, silent_u,
-                   h_on, h_eta, h_v, h_t, h_quiet, h_watch, h_tmax, dt2_m, dt_m, hK, hp, cs, dt,
-                   st_contact, st_fmax, st_ncontact, st_incontact, trace, trace_pos, u, yv, Fj, d_prev, F_prev):
+                   h_on, h_eta, h_v, h_t, h_quiet, h_watch, h_tmax, dt2_m_k, dt_m_k, hK_k, hp_k, cs_k, dt,
+                   st_contact, st_fmax, st_ncontact, st_incontact, trace, trace_pos, u, yv, Fj, d_prev, F_prev, ns_k, hg_k):
+    # E2b: ハンマーの値(硬さ hK・指数 hp・質量 dt2_m / dt_m)、弦の cs = dt/(2Z)、弦の本数 ns は鍵ごとの配列にした。
+    #   13 鍵の音源は全鍵に同じ値を入れるので、計算は前と同じ(差 0)。鍵 k の弦は s = k·NS + j(j < ns_k[k])。NS は 1 鍵の枠の数
     mask = buf.shape[1] - 1
-    bK = cs * hK
     for k in range(active.shape[0]):
         if not active[k]:
             continue
         s0 = k * NS
+        ns = ns_k[k]
+        hK, hp, cs = hK_k[k], hp_k[k], cs_k[k]
+        dt2_m, dt_m = dt2_m_k[k], dt_m_k[k]
+        hg = hg_k[k]          # E2b: 弦に入れる波の倍率(打弦ごと。13 鍵はいつも 1.0 = 掛けても同じ値)
+        bK = cs * hK
         be0, be1, al1 = be0_k[k], be1_k[k], al1_k[k]
         for i in range(n):
             # ---- 3 本のループ(PA1 と同じ: 損失 FIR → 分散 → Thiran → ダンパー)。駒に着く値 u_j
             S = 0.0
-            for j in range(NS):
+            for j in range(ns):
                 s = s0 + j
                 base = wpos[s] - n_int[s]
                 acc = 0.0
@@ -329,7 +335,7 @@ def _render_unison(out, n, NS, active, buf, wpos, n_int, fir, n_fir, ap_a, ap_k,
             ybp[k] = yb
             # ---- ハンマー(冒頭の (3))
             if h_on[k]:
-                for j in range(NS):
+                for j in range(ns):
                     s = s0 + j
                     iM = (wpos[s] - M[s]) & mask
                     yv[j] = u[j] + yb - buf[s, iM] + C[s] + gap[s]     # Y0_j + gap_j
@@ -342,7 +348,7 @@ def _render_unison(out, n, NS, active, buf, wpos, n_int, fir, n_fir, ap_a, ap_k,
                     Fs = 0.0
                     dFs = 0.0
                     dmax = 0.0
-                    for j in range(NS):
+                    for j in range(ns):
                         aj = eta - yv[j]
                         if aj > 0.0:
                             d = _solve_delta3(aj, bK, hp, d_prev[s0 + j])
@@ -372,8 +378,8 @@ def _render_unison(out, n, NS, active, buf, wpos, n_int, fir, n_fir, ap_a, ap_k,
                 h_v[k] -= dt_m * Fs
                 h_eta[k] = eta_pred - dt2_m * Fs
                 F_prev[k] = Fs
-                for j in range(NS):
-                    C[s0 + j] += Fj[j] * cs
+                for j in range(ns):
+                    C[s0 + j] += Fj[j] * cs * hg
                 h_t[k] += 1
                 if Fs > 0.0:
                     st_contact[k] += 1
@@ -397,7 +403,7 @@ def _render_unison(out, n, NS, active, buf, wpos, n_int, fir, n_fir, ap_a, ap_k,
                     h_quiet[k] = 0
             # ---- 書き込み(C を両側の波に足す: pos 0 に +C、pos M に −C)と出力
             o = 0.0
-            for j in range(NS):
+            for j in range(ns):
                 s = s0 + j
                 w = wpos[s] & mask
                 iM = (wpos[s] - M[s]) & mask
@@ -427,7 +433,7 @@ def _render_unison(out, n, NS, active, buf, wpos, n_int, fir, n_fir, ap_a, ap_k,
         if not h_on[k]:
             quiet = True
             damped = True
-            for j in range(NS):
+            for j in range(ns):
                 s = s0 + j
                 if C[s] != 0.0:
                     quiet = False
@@ -448,13 +454,17 @@ class UnisonSynth:
         self.NS = NS
         self.n_keys = wg.n_keys
         self.n_per_key = NS
+        # E2b: 鍵ごとの値を下の _n_strings・_hammer・_Z・_alpha・_has_damper から読む(13 鍵は params の 1 つの値。
+        # 88 鍵の音源 src/audio/piano88.py が上書きする)。弦の本数が NS より少ない鍵の残りの枠は計算しない
+        self.ns_k = np.array([self._n_strings(k) for k in range(self.n_keys)], np.int64)
         self.designs: list[StringDesign] = [self._design(k, j) for k in range(self.n_keys) for j in range(NS)]
         S = len(self.designs)
         nf = max(len(d.fir) for d in self.designs)
         kmax = max(1, max(d.ap_k for d in self.designs))
         if max(d.n_int + nf for d in self.designs) >= BUF_LEN:
             raise ValueError("遅延線が BUF_LEN に収まらない")
-        self.M = np.array([max(1, int(round(params.alpha * d.loop_len))) for d in self.designs], np.int64)
+        self.M = np.array([max(1, int(round(self._alpha(s // NS) * d.loop_len))) for s, d in enumerate(self.designs)],
+                          np.int64)
         bad = [(d.name, int(m), d.n_int) for d, m in zip(self.designs, self.M) if m >= d.n_int - 1]
         if bad:
             raise ValueError(f"打点が遅延線の整数部より遠い: {bad}")
@@ -472,7 +482,9 @@ class UnisonSynth:
         self.ap_z = np.zeros((S, kmax))
         self.th_a = np.array([d.thiran_a for d in self.designs])
         self.th_z = np.zeros(S)
-        self.rho_d = np.array([d.rho_damped for d in self.designs])
+        self.has_damper = np.array([self._has_damper(k) for k in range(self.n_keys)], np.bool_)
+        # ダンパーのない鍵(E2b の高音)は、ダンパーが乗っているときの利得 = 1(いつも上がっているのと同じ)
+        self.rho_d = np.array([d.rho_damped if self.has_damper[s // NS] else 1.0 for s, d in enumerate(self.designs)])
         self.rho = self.rho_d.copy()
         self.rho_target = self.rho_d.copy()
         self.touch_step = (1.0 - self.rho_d) / max(1.0, params.touch_ramp * self.fs)
@@ -482,12 +494,13 @@ class UnisonSynth:
         self.c_cnt = np.zeros(S, np.int64)
         self.gap = np.tile(np.asarray(params.gap, float), nk)
         # 駒(鍵ごと: G·r^G_exp、K_b·r^K_b_exp、r = f1/f1_C4)
-        co = [bridge_coefs(self.fs, params.Z, *self.bridge_of(k), NS) for k in range(nk)]
+        self.Z_k = np.array([self._Z(k) for k in range(nk)])
+        co = [bridge_coefs(self.fs, self.Z_k[k], *self.bridge_of(k), int(self.ns_k[k])) for k in range(nk)]
         self.be0, self.be1, self.al1 = (np.array([c[i] for c in co]) for i in range(3))
         self.Sp = np.zeros(nk)
         self.ybp = np.zeros(nk)
         # 出力
-        self.gain = np.full(nk, params.string_out * params.Z * self.fs)
+        self.gain = np.array([params.string_out * self.Z_k[k] * self.fs for k in range(nk)])
         self.yprev = np.zeros(nk)
         self.env = np.zeros(nk)
         self.env_decay = math.exp(-1.0 / (0.02 * self.fs))
@@ -501,9 +514,12 @@ class UnisonSynth:
         self.h_quiet = np.zeros(nk, np.int64)
         self.h_watch = np.array([max(1, int(round(params.watch_periods * self.fs / f))) for f in params.f1_table], np.int64)
         self.h_tmax = np.full(nk, int(round(params.max_contact * self.fs)), np.int64)
-        self.dt2_m = dt * dt / params.hammer_mass
-        self.dt_m = dt / params.hammer_mass
-        self.cs = dt / (2.0 * params.Z)
+        hm = [self._hammer(k) for k in range(nk)]          # (K, p, 質量) 鍵ごと
+        self.hK_k = np.array([h[0] for h in hm])
+        self.hp_k = np.array([h[1] for h in hm])
+        self.dt2_m_k = np.array([dt * dt / h[2] for h in hm])
+        self.dt_m_k = np.array([dt / h[2] for h in hm])
+        self.cs_k = np.array([dt / (2.0 * z) for z in self.Z_k])
         self.st_contact = np.zeros(nk, np.int64)
         self.st_fmax = np.zeros(nk)
         self.st_ncontact = np.zeros(nk, np.int64)
@@ -515,6 +531,7 @@ class UnisonSynth:
         self._Fj = np.zeros(NS)
         self.d_prev = np.zeros(nk * NS)     # 弦ごとの前のサンプルのフェルトの圧縮(ニュートン法の始める値)
         self.F_prev = np.zeros(nk)          # 鍵ごとの前のサンプルの力の和
+        self.hg_k = np.ones(nk)             # E2b: 打弦ごとの、弦に入れる波の倍率(_strike_gain。13 鍵は 1)
         self._out = np.zeros(4096)
         self.silent = np.zeros(nk)
         self.silent_u = np.zeros(nk)
@@ -536,6 +553,26 @@ class UnisonSynth:
         self.limiter = Limiter(self.fs, params.limiter)
         self.render(16)   # numba のコンパイル(キャッシュ済みならすぐ)
         self.limiter.reset_stats()
+
+    # ---- E2b: 鍵ごとの値(13 鍵は params の 1 つの値。src/audio/piano88.py の Piano88Synth が上書きする)
+    def _n_strings(self, k: int) -> int:
+        return self.NS
+
+    def _hammer(self, k: int) -> tuple[float, float, float]:
+        return self.p.K, self.p.p, self.p.hammer_mass
+
+    def _Z(self, k: int) -> float:
+        return self.p.Z
+
+    def _alpha(self, k: int) -> float:
+        return self.p.alpha
+
+    def _has_damper(self, k: int) -> bool:
+        return True
+
+    def _strike_gain(self, k: int, v: float) -> float:
+        """打弦の速さ v で、弦に入れる波(力の積分 C)に掛ける倍率。13 鍵は 1(物理のハンマーと弦のまま)。"""
+        return 1.0
 
     def ratio(self, k: int) -> float:
         return self.p.f1_table[k] / self.p.f1_table[0]
@@ -583,6 +620,8 @@ class UnisonSynth:
             self._strike(k, float(ev.data.get("velocity", 0.0)))
             return
         sl = slice(k * self.NS, (k + 1) * self.NS)
+        if not self.has_damper[k]:
+            return                       # E2b: ダンパーのない鍵(高音)は damper_touch・damper_lift を無視する
         if ev.kind == EventKind.DAMPER_TOUCH:
             self.rho_target[sl] = self.rho_d[sl]
             self.rho_step[sl] = self.touch_step[sl]
@@ -607,8 +646,9 @@ class UnisonSynth:
             return
         s0 = k * self.NS
         # ハンマーは、いちばん近い弦の面(変位 + すき間の最小)から初速 v で始める(弦はリセットしない)
-        self.h_eta[k] = min(self.string_disp_at_hammer(s0 + j) + self.gap[s0 + j] for j in range(self.NS))
+        self.h_eta[k] = min(self.string_disp_at_hammer(s0 + j) + self.gap[s0 + j] for j in range(int(self.ns_k[k])))
         self.h_v[k] = v
+        self.hg_k[k] = self._strike_gain(k, v)
         self.h_on[k] = True
         self.h_t[k] = 0
         self.h_quiet[k] = 0
@@ -651,9 +691,9 @@ class UnisonSynth:
                        self.M, self.C, self.c_cnt, self.gap, self.be0, self.be1, self.al1, self.Sp, self.ybp,
                        self.gain, self.yprev, self.env, self.env_decay, self.silent, self.silent_u,
                        self.h_on, self.h_eta, self.h_v, self.h_t, self.h_quiet, self.h_watch, self.h_tmax,
-                       self.dt2_m, self.dt_m, self.p.K, self.p.p, self.cs, self.dt,
+                       self.dt2_m_k, self.dt_m_k, self.hK_k, self.hp_k, self.cs_k, self.dt,
                        self.st_contact, self.st_fmax, self.st_ncontact, self.st_incontact, self.trace, self.trace_pos,
-                       self._u, self._yv, self._Fj, self.d_prev, self.F_prev)
+                       self._u, self._yv, self._Fj, self.d_prev, self.F_prev, self.ns_k, self.hg_k)
         for src in self.board_sources:     # PA4: 響板に通す音源(打弦の雑音・機構音)
             src.render_into(out)
         self.soundboard.process(out)       # PA3: 13 鍵の和を 1 本のフィルタに通す(弦には戻さない)

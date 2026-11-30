@@ -9,7 +9,7 @@
 
 段(どれも実時間の待ちなし。各段の時間と進み具合を端末に出す):
   ① 物理: 88 鍵の DIRECT で楽譜を最後まで回す(record.run_physics)→ <out>_poses.npz(フレームごとの姿勢と全イベント)
-  ② 音:   イベントから WAV(48 kHz・24 bit、C4〜C5 だけ。audio_export)→ <out>.wav
+  ② 音:   イベントから WAV(48 kHz・24 bit、88 鍵。audio_export。E1a は C4〜C5 だけ)→ <out>.wav
   ③ 絵:   フレームを ER_TINY_RENDERER(DIRECT)で描く。プロセスを並べて描き、順番どおりに ffmpeg へパイプで渡す
           (PNG に書き溜めない)。GUI + ER_BULLET_HARDWARE_OPENGL は、この Mac では tiny より遅かった(1920×1080 × 2 倍で
           4.4 s / 1.7 s。組み立ても 31 s / 0.4 s)ので使わない(E1a の比較。tests/e1a_renderer_compare.py)
@@ -140,11 +140,11 @@ def main(argv=None) -> None:
 
     # ② 音
     t0 = time.perf_counter()
-    evs, dropped = A.to_c4c5(rec.events)
+    evs, dropped = A.to_keys88(rec.events)
     y = A.render(evs, score.length, progress=lambda t, L: log(f"  [audio] {t:5.1f}/{L:.1f} s"))
     A.write_wav24(wav, y)
     T["audio"] = time.perf_counter() - t0
-    log(f"② audio {T['audio']:.1f} s: {len(evs)} events to synth, {dropped} dropped (not C4..C5), "
+    log(f"② audio {T['audio']:.1f} s: {len(evs)} events to synth, {dropped} dropped (not A0..C8), "
         f"peak {20 * np.log10(max(1e-12, float(np.abs(y).max()))):.1f} dBFS -> {wav}")
 
     # ③ ④ 絵と ffmpeg

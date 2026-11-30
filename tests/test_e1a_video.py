@@ -10,7 +10,8 @@
         そろえる(そろえないときの差は、この時刻のずれだけによる)。
         ブロック 512 で書き出すと 最大 3.8e-6(−108 dBFS)違った: 音源が鳴り終わった鍵を止める判定を render の呼び出しごとに
         行うため(piano_unison.py)。書き出しも 128 にそろえた
-     b) C4〜C5 以外の鍵のイベント(打弦・鍵の底・戻り・ダンパー。打弦の雑音・機構音の元)だけでは音が出ない(全部 0)
+     b) E2b: 88 鍵(A0〜C8)のどの鍵のイベントでも音が出る。範囲の外(MIDI 20・109)のイベントは落とされ、音が出ない
+        (E1a では C4〜C5 以外を落としていた)
   4) 揃い: 最初の C4 の hammer_strike の時刻、WAV の立ち上がり、ハンマーが弦にいちばん近づくフレームが 1 フレーム以内
 """
 from __future__ import annotations
@@ -99,7 +100,7 @@ def snap(events: list[Event], fs: float = A.FS) -> list[Event]:
 
 @pytest.mark.slow
 def test_wav_matches_realtime_parts(rec):
-    evs, dropped = A.to_c4c5([e for e in rec.events if e.t_sim < 14.0])   # ①②(ペダルの前まで)
+    evs, dropped = A.to_keys88([e for e in rec.events if e.t_sim < 14.0])   # ①②(ペダルの前まで)
     dur = 15.0
     q = snap(evs)
     y_exp = A.render(q, dur)
@@ -111,23 +112,26 @@ def test_wav_matches_realtime_parts(rec):
     assert diff == 0.0
 
 
-def test_other_keys_make_no_sound():
-    """C4〜C5 以外の鍵(MIDI 21・59・73・108)のイベントは落とされ、音が出ない。"""
-    evs = []
-    t = 0.05
-    for m in (21, 59, 73, 108):
-        evs += [Event(K.DAMPER_LIFT, t, 0.0, m, m, {}), Event(K.HAMMER_STRIKE, t + 0.01, 0.0, m, m, dict(velocity=3.0)),
+def test_all_88_keys_sound_and_out_of_range_dropped():
+    """E2b: A0〜C8 の端と C4〜C5 の外側(MIDI 21・59・73・108)のイベントは鳴る。範囲の外(MIDI 20・109)は落とされ、音が出ない。"""
+    def key_events(m, t):
+        return [Event(K.DAMPER_LIFT, t, 0.0, m, m, {}), Event(K.HAMMER_STRIKE, t + 0.01, 0.0, m, m, dict(velocity=3.0)),
                 Event(K.KEY_BOTTOM, t + 0.03, 0.0, m, m, dict(speed_mm_s=200.0)),
                 Event(K.DAMPER_TOUCH, t + 0.3, 0.0, m, m, {}), Event(K.KEY_REST, t + 0.35, 0.0, m, m, dict(speed_mm_s=200.0))]
+    out = [e for m in (20, 109) for e in key_events(m, 0.05)]
+    kept, dropped = A.to_keys88(out)
+    assert kept == [] and dropped == len(out)
+    evs, t = [], 0.05
+    for m in (21, 59, 73, 108):
+        evs += key_events(m, t)
         t += 0.5
-    kept, dropped = A.to_c4c5(evs)
-    assert kept == [] and dropped == len(evs)
+    kept, dropped = A.to_keys88(evs)
+    assert dropped == 0 and {e.key_id for e in kept} == {0, 38, 52, 87}
     y = A.render(kept, 2.5)
-    assert float(np.abs(y).max()) == 0.0
-    # 比べ: C4(MIDI 60)の同じイベントは鳴る
-    c4 = [Event(e.kind, e.t_sim, 0.0, 60, 60, e.data) for e in evs[:5]]
-    y4 = A.render(A.to_c4c5(c4)[0], 1.0)
-    assert float(np.abs(y4).max()) > 1e-3
+    for i, m in enumerate((21, 59, 73, 108)):
+        seg = y[int((0.05 + 0.5 * i) * A.FS): int((0.05 + 0.5 * i + 0.25) * A.FS)]
+        print(f"MIDI {m}: peak {float(np.abs(seg).max()):.3g}")
+        assert float(np.abs(seg).max()) > 1e-3
 
 
 # ====================================================================== 4) 揃い
@@ -135,10 +139,11 @@ def test_other_keys_make_no_sound():
 def test_alignment_strike_wav_frame(rec):
     strikes = [e for e in rec.events if e.kind == K.HAMMER_STRIKE and e.key_id == 60]
     t_s = strikes[0].t_sim
-    evs, _ = A.to_c4c5([e for e in rec.events if e.t_sim < t_s + 0.5])
+    # E2b: 88 鍵が鳴るので、C4(MIDI 60)のイベントだけで鳴らす(その前に音がない → 0 でない最初のサンプル = C4 の立ち上がり)
+    evs, _ = A.to_keys88([e for e in rec.events if e.t_sim < t_s + 0.5 and e.key_id == 60])
     y = A.render(evs, t_s + 0.5)
     nz = np.flatnonzero(np.abs(y) > 0)
-    t_wav = nz[0] / A.FS                         # その前は C4〜C5 の音が 1 つもないので、0 でない最初のサンプル
+    t_wav = nz[0] / A.FS
     h = rec.poses[:, C4_INDEX, 3].astype(float)  # ハンマーの角度
     win = np.flatnonzero(np.abs(rec.t_frames - t_s) < 0.1)
     dev = np.abs(h[win] - h[0])

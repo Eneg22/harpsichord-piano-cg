@@ -1,0 +1,8 @@
+{
+  "note": "E2b: 演奏モード(13 鍵)の音が E2b の変更で変わらないことの確かめ。E2b の変更の前のコード(コミット 845893b)で、tests/test_e2b_piano88.py の ref13_events() を src/render/audio_export.render(13 鍵の既定の音 load_with_preset、ブロック 128)で 5 s 鳴らした float32 の sha256。合わせて最大値と RMS。",
+  "sha256_float32": "6bd4c47b2e159db4b78253baa40a97c9bdb64cfa72f264a31410bbc80e5455d7",
+  "peak": 0.8912509083747864,
+  "rms": 0.08757191171151349,
+  "samples": 240000,
+  "fs": 48000
+}
