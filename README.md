@@ -4,8 +4,7 @@
 
 
 <div align="center">
-[https://github.com](https://github.com/user-attachments/assets/d040fa59-fe19-4d53-baa5-e9fc84a732dc)
-
+https://github.com/user-attachments/assets/d040fa59-fe19-4d53-baa5-e9fc84a732dc
 <sub>【デモ動画】：ピアノ演奏 試し弾きの楽譜</sub>
 </div>
 
