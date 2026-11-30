@@ -1,9 +1,7 @@
 # harpsichord-piano-cg
 
 
-
-https://github.com/user-attachments/assets/8c5a0fbd-e52f-4651-ae63-fe9bcfa7fd17
-
+<img width="1276" height="841" alt="Screenshot 2026-11-30 at 15 31 41" src="https://github.com/user-attachments/assets/66635ce9-693f-4538-8bea-e22b474de330" />
 
 
 | ハープシコード演奏 | ピアノ演奏 | 
