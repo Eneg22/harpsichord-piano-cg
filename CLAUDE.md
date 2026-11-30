@@ -68,6 +68,10 @@
 - 88 鍵の表示: `.venv/bin/python -m src.physics.keyboard_gui --mode full --instrument piano`(休止の姿勢、弾けない。1・2・3 = カメラ、V = カメラの値を出す)。カメラの値は spec/view.yaml の piano.keys88 で、表示と動画で共通。
 - ハープシコード 61 鍵(E1b、F1〜F6): `--mode full --instrument harpsichord` で表示、`auto_video --instrument harpsichord` で動画。機構は全鍵 C4 の値、カメラは spec/view.yaml の harpsichord.keys61。音は src/audio/harpsichord61.py(C4〜C5 の値から規則で広げる。spec/audio/harpsichord61.yaml)。C4〜C5 は 13 鍵の音源と差 0、全体の音量は 13 鍵と同じ +6.6 dB(−24.2 LUFS)。
 - 動画の書き出し: `.venv/bin/python -m src.render.auto_video --instrument piano|harpsichord --demo --out <ファイル>.mp4`(--camera・--width/--height・--fps・--supersample・--seconds)。30 秒の曲でピアノ 約 20 分、ハープシコード 約 11 分(--supersample 1 なら絵の部分が数分の 1)。
+- 拡大のスロー動画(1 鍵 C4、src/render/single_key_clip.py、1/10 の速さで 2 回押して離す、15 秒):
+  - ピアノ: `.venv/bin/python -m src.render.single_key_clip`(カメラは piano.keys1 のカメラ 2、2 回目はペダルあり。約 7 分)。2 回目の打弦はダンパーを持ち上げる重さがない分、約 4% 速い。
+  - ハープシコード: `.venv/bin/python -m src.render.single_key_clip --instrument harpsichord`(爪の拡大。描画は演奏モードと同じ OpenGL(GUI 接続 + ER_BULLET_HARDWARE_OPENGL、1 プロセス)、背景は白、ジャックは半透明(α 0.35)。弦は絵の中だけ短い見た目の弦(物理は変えない)。ER_TINY_RENDERER は半透明を描けない。約 32 分。書き出し中は PyBullet の窓に触らない)。
+  - 音はイベントの時刻を引き延ばし、普通の速さ・高さで鳴らす。
 
 ### イベント
 - 共通の形: `t, key_id, string_id` + 種類ごとの付加情報。詳細は docs/events.md。
