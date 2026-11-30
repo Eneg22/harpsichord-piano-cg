@@ -200,6 +200,7 @@
   - 目標値の要約は analysis/targets/<楽器>_targets.yaml(コミットする)。
   - 出力先のフォルダは、スクリプトが自動で作る(なければ作る)。段階の完了後、tests/output/<段階名>/ は人間が整理する。
   - realtime のマークのテストは流さない(VS Code の負荷で落ちる)。全体のテストは `-m "not realtime"` で流す。実時間のテストは人間が Terminal.app から流す。
+  - 動画の書き出し(MP4 と、横に残る WAV)は renders/(コミットしない)。検証用の動画は今までどおり tests/output/<段階名>/。
 
 ## Git の運用
 - ブランチは main のみ。
