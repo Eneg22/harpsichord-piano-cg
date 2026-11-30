@@ -39,6 +39,7 @@ macOS では `pip install pybullet` のビルドが失敗するため、pybullet
 # 動画の書き出し(試し弾きの楽譜。renders/ はコミットしない)
 .venv/bin/python -m src.render.auto_video --instrument piano --demo --out renders/demo_piano.mp4
 .venv/bin/python -m src.render.auto_video --instrument harpsichord --demo --out renders/demo_harpsichord.mp4
+```
 
 ### 演奏モードのキー
 
