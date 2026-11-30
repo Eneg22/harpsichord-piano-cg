@@ -3,17 +3,6 @@
 
 <img width="1276" height="841" alt="Screenshot 2026-11-30 at 15 31 41" src="https://github.com/user-attachments/assets/66635ce9-693f-4538-8bea-e22b474de330" />
 
-| ハープシコード 1鍵 | ピアノ 1鍵 | 
-| :---: | :---: |
-|準備中|https://github.com/user-attachments/assets/374dd4f8-18b2-47fa-a6d9-14c94e520dae|
-
-
-| ハープシコード演奏 | ピアノ演奏 | 
-| :---: | :---: |
-|https://github.com/user-attachments/assets/857802f0-5acf-4322-b44f-1e46d61d9028  |  https://github.com/user-attachments/assets/d040fa59-fe19-4d53-baa5-e9fc84a732dc|
-
-
-
 ## 概要
 ハープシコードとピアノの鍵盤・アクションを PyBullet で物理シミュレーションし、その動きから音を合成して演奏できるようにするプロジェクトです。
 
@@ -102,3 +91,13 @@ macOS では `pip install pybullet` のビルドが失敗するため、pybullet
 - B. Hirschkorn (2004), Dynamic Model of a Piano Action Mechanism, University of Waterloo(アクションの寸法・質量)
 - ピアノの参照音: Salamander Grand Piano V3(Alexander Holm、CC BY 3.0)。測定にだけ使い、このリポジトリには含めない
 - ハープシコードの参照音: Freesound pjcohen パック 21464。測定にだけ使い、このリポジトリには含めない
+
+## デモ動画
+| ハープシコード 1鍵 | ピアノ 1鍵 | 
+| :---: | :---: |
+|準備中|https://github.com/user-attachments/assets/374dd4f8-18b2-47fa-a6d9-14c94e520dae|
+
+
+| ハープシコード演奏 | ピアノ演奏 | 
+| :---: | :---: |
+|https://github.com/user-attachments/assets/857802f0-5acf-4322-b44f-1e46d61d9028  |  https://github.com/user-attachments/assets/d040fa59-fe19-4d53-baa5-e9fc84a732dc|
