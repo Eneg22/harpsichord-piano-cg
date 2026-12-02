@@ -9,6 +9,9 @@
 E1b: --instrument harpsichord = ハプシコード 61 鍵(F1〜F6)。試し弾きは score.harpsichord_demo_score、物理は
   record.run_physics_harpsichord、音は src/audio/harpsichord61.py(audio_export.to_keys61)、カメラは spec/view.yaml の harpsichord.keys61。
   段の流れはピアノと同じ。
+M1: --midi <ファイル>.mid(--demo の代わり。ピアノ 88 鍵だけ)。① ② は src/render/midi_cache.py が行い、結果を
+  renders/midi_cache/ に保存する(同じ MIDI と同じ値なら計算を飛ばす。--recompute で計算し直す)。--seconds は先頭の N 秒の
+  フレームだけを描く(物理と音は曲全体の保存した結果を使う)。③ ④ は --demo と同じ。
 
 段(どれも実時間の待ちなし。各段の時間と進み具合を端末に出す):
   ① 物理: 88 鍵の DIRECT で楽譜を最後まで回す(record.run_physics)→ <out>_poses.npz(フレームごとの姿勢と全イベント)
@@ -95,6 +98,8 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--instrument", choices=["piano", "harpsichord"], required=True)
     ap.add_argument("--demo", action="store_true")
+    ap.add_argument("--midi", default=None)            # M1: MIDI ファイル(ピアノ 88 鍵)
+    ap.add_argument("--recompute", action="store_true")   # M1: 保存した結果を使わない
     ap.add_argument("--out", required=True)
     ap.add_argument("--camera", type=int, choices=[1, 2, 3], default=1)
     ap.add_argument("--width", type=int, default=1920)
@@ -105,8 +110,10 @@ def main(argv=None) -> None:
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 4) - 2))
     args = ap.parse_args(argv)
     harp = args.instrument == "harpsichord"     # E1b: ハプシコード 61 鍵
-    if not args.demo:
-        ap.error("今は --demo(組み込みの試し弾き)だけ。MIDI ファイルの読み込みは M1")
+    if args.demo == bool(args.midi):
+        ap.error("--demo か --midi <ファイル> のどちらか 1 つ")
+    if args.midi and harp:
+        ap.error("ハープシコードの MIDI は、あとで対応する(今はピアノ 88 鍵だけ)")
     if shutil.which("ffmpeg") is None:
         ap.error("ffmpeg が見つからない(PATH)")
     if args.width % 2 or args.height % 2:
@@ -114,6 +121,10 @@ def main(argv=None) -> None:
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     npz, wav = out.with_name(out.stem + "_poses.npz"), out.with_suffix(".wav")
+
+    if args.midi:
+        main_midi(args, out, npz, wav)
+        return
 
     from . import audio_export as A
     from .record import run_physics, run_physics_harpsichord
@@ -156,6 +167,39 @@ def main(argv=None) -> None:
     t0 = time.perf_counter()
     r = render_video(npz, wav, out, len(rec.t_frames), args.width, args.height, args.fps, args.supersample,
                      args.camera, args.workers, args.instrument)
+    T["frames+ffmpeg"] = time.perf_counter() - t0
+    T["total"] = time.perf_counter() - t_all
+    log(f"④ ffmpeg (after last frame) {r['ffmpeg_tail_s']:.1f} s -> {out} ({out.stat().st_size / 1e6:.1f} MB)")
+    log("times [s]: " + ", ".join(f"{k} {v:.1f}" for k, v in T.items()))
+
+
+def main_midi(args, out: Path, npz: Path, wav: Path) -> None:
+    """M1: MIDI ファイルから。物理と音は保存した結果(なければ計算)、絵と ffmpeg は --demo と同じ。"""
+    from src.midi.smf import MidiError
+
+    from .midi_cache import prepare
+    T: dict = {}
+    t_all = time.perf_counter()
+    midi = Path(args.midi)
+    if not midi.exists():
+        raise SystemExit(f"MIDI ファイルがない: {midi}")
+    try:
+        c = prepare(midi, recompute=args.recompute, fps=args.fps)
+    except MidiError as ex:
+        raise SystemExit(str(ex))
+    T["physics+audio"] = time.perf_counter() - t_all
+    shutil.copyfile(c.npz, npz)      # --demo と同じく、MP4 の横に姿勢の記録と WAV を残す
+    shutil.copyfile(c.wav, wav)
+    n_frames = int(c.meta["frames"])
+    if args.seconds:
+        n_frames = min(n_frames, int(round(args.seconds * args.fps)))
+    log(f"①② {'computed' if c.computed else 'cache'} {T['physics+audio']:.1f} s: {c.meta['notes']} notes, "
+        f"hammer_strike {c.meta['hammer_strike']}, {c.meta['length']:.1f} s -> {npz}, {wav}")
+    log(f"③ frames: {n_frames} x {args.width}x{args.height} (supersample {args.supersample}), "
+        f"camera {args.camera}, {args.workers} workers")
+    t0 = time.perf_counter()
+    r = render_video(npz, wav, out, n_frames, args.width, args.height, args.fps, args.supersample,
+                     args.camera, args.workers, "piano")
     T["frames+ffmpeg"] = time.perf_counter() - t0
     T["total"] = time.perf_counter() - t_all
     log(f"④ ffmpeg (after last frame) {r['ffmpeg_tail_s']:.1f} s -> {out} ({out.stat().st_size / 1e6:.1f} MB)")

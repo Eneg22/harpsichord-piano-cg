@@ -3,7 +3,7 @@
 ハプシコードとピアノの構造を物理シミュレーションで再現し、演奏可能にするプロジェクト。
 開発者は PyBullet の実装手順を学習中。コードには「なぜそうするか」を短いコメントで残すこと。
 
-**現在の段階: 88 鍵と自動演奏(E1a・E1b・E2 完了 → M1 MIDI の自動演奏)。**
+**現在の段階: 88 鍵と自動演奏(M1 完了 → R1 88 鍵のリアルタイム演奏)。**
 
 ## 役割分担
 - 方針相談・進行管理・指示文の作成: 別チャット(コードは書かない)
@@ -72,6 +72,12 @@
   - ピアノ: `.venv/bin/python -m src.render.single_key_clip`(カメラは piano.keys1 のカメラ 2、2 回目はペダルあり。約 7 分)。2 回目の打弦はダンパーを持ち上げる重さがない分、約 4% 速い。
   - ハープシコード: `.venv/bin/python -m src.render.single_key_clip --instrument harpsichord`(爪の拡大。描画は演奏モードと同じ OpenGL(GUI 接続 + ER_BULLET_HARDWARE_OPENGL、1 プロセス)、背景は白、ジャックは半透明(α 0.35)。弦は絵の中だけ短い見た目の弦(物理は変えない)。ER_TINY_RENDERER は半透明を描けない。約 32 分。書き出し中は PyBullet の窓に触らない)。
   - 音はイベントの時刻を引き延ばし、普通の速さ・高さで鳴らす。
+- MIDI の自動演奏(M1・M1b): `.venv/bin/python -m src.render.midi_player --midi <ファイル>.mid`(再生専用の窓、ピアノ 88 鍵。鍵は弾けない。Space = 再生 / 一時停止、R = 最初から、1・2・3 = カメラ、--recompute。曲の終わりで最初に戻って止まる)。動画は `auto_video --instrument piano --midi <ファイル>.mid --out renders/<名前>.mp4`。
+  - 物理と音は先に計算し、renders/midi_cache/<曲名>_<ハッシュ>/ に保存する(MIDI と spec/piano/・spec/audio/piano*.yaml・tools の表から作るハッシュが同じなら計算を飛ばす)。demo で約 1 分。
+  - 窓の音は別のプロセス(src/render/midi_audio.py)で鳴らす。同じプロセスでは GUI の GIL でコールバックが待たされ、曲の全体にノイズが出た(M1b)。再生の位置・状態は共有メモリ、Space・R は Pipe。窓は音の再生位置を時計にして姿勢を映す。実測: 窓 59.2 Hz、アンダーラン 0。
+  - 変換(src/midi/convert.py): ベロシティ → v1〜v16 に直線 → 押す力(80〜1000 gf)。打弦が MIDI の時刻に来るよう、tools/piano_press_timing.yaml の分だけ前に押す(物理を変えたら tools/make_piano_press_timing.py で作り直す)。
+  - 連打の限界(物理): 時刻どおりに鳴るのは 167 ms おきで vel 40 以上、125 ms おきで vel 115 以上。それより速いと次の音を遅らせる(late)。
+  - 試し用の MIDI は assets/midi/demo.mid(tools/make_demo_midi.py、オリジナルの曲)。人間の MIDI は reference/midi/(コミットしない)。
 
 ### イベント
 - 共通の形: `t, key_id, string_id` + 種類ごとの付加情報。詳細は docs/events.md。

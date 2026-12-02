@@ -43,13 +43,8 @@ macOS では `pip install pybullet` のビルドが失敗するため、pybullet
 .venv/bin/python -m src.physics.keyboard_gui --mode full --instrument piano
 .venv/bin/python -m src.physics.keyboard_gui --mode full --instrument harpsichord
 
-# 動画の書き出し(試し弾きの楽譜。renders/ はコミットしない)
-.venv/bin/python -m src.render.auto_video --instrument piano --demo --out renders/demo_piano.mp4
-.venv/bin/python -m src.render.auto_video --instrument harpsichord --demo --out renders/demo_harpsichord.mp4
-
-# 動画の書き出し（1鍵(C4)の拡大スロー動画）
-.venv/bin/python -m src.render.single_key_clip                            # ピアノ(真横、ペダルあり)
-.venv/bin/python -m src.render.single_key_clip --instrument harpsichord   # ハープシコード(爪の拡大)
+# MIDI ファイルの自動演奏(最初に物理と音を計算してから窓を開く。Space で再生、R で最初から)
+.venv/bin/python -m src.render.midi_player --midi assets/midi/demo.mid
 
 ```
 
@@ -88,7 +83,9 @@ macOS では `pip install pybullet` のビルドが失敗するため、pybullet
 ## 状況
 
 - 演奏モード(13 鍵)のハープシコードとピアノ: 完成
-- 動画の書き出し: ピアノ 88 鍵(全音域の音)とハープシコード 61 鍵(F1〜F6)が完成。MIDI ファイルの読み込みはこれから
+- 動画の書き出し: ピアノ 88 鍵(全音域の音)とハープシコード 61 鍵(F1〜F6)が完成
+- MIDI の自動演奏(ピアノ 88 鍵、再生の窓と動画): 完成
+- 88 鍵のリアルタイム演奏: これから
 
 ## 資料と参照音
 

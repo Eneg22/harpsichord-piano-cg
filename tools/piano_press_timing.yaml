@@ -1,0 +1,126 @@
+# M1: MIDI の自動演奏の「押す → 打弦の時間」と「連打で離しておく時間」(tools/make_piano_press_timing.py が作る。
+# src/midi/convert.py が読む。手で書き換えない。物理を変えたら作り直す)。
+# 測り方: 88 鍵の物理(record.run_physics、押した瞬間から一定の力、ペダルなし)。
+#   lead: 休止の鍵を押してから hammer_strike まで [s](A0・C4・C8 の平均。spread は 3 鍵の差)
+#   gap_strike_s: 打弦の後に離してから押し直すまで、これ以上あけると 2 回目の打弦が必ず出る(hold 0.015/0.05/0.3 s)
+#   gap_timing_s: これ以上あけると 2 回目の打弦が lead どおり(±4 ms)に出る。gap_strike〜gap_timing のあいだは
+#     打弦は出るが、時刻が最大 worst_error だけずれる(鍵とハンマーが戻りきる前に押すため)
+# 作った日: 2026-12-02、49 秒
+lead:
+- force_gf: 80
+  lead_s: 0.139
+  lead_spread_s: 0.0
+  velocity_m_s: 0.5307
+- force_gf: 90
+  lead_s: 0.122
+  lead_spread_s: 0.0
+  velocity_m_s: 0.6369
+- force_gf: 100
+  lead_s: 0.11
+  lead_spread_s: 0.0
+  velocity_m_s: 0.7327
+- force_gf: 110
+  lead_s: 0.101
+  lead_spread_s: 0.0
+  velocity_m_s: 0.8221
+- force_gf: 120
+  lead_s: 0.094
+  lead_spread_s: 0.0
+  velocity_m_s: 0.8996
+- force_gf: 135
+  lead_s: 0.086
+  lead_spread_s: 0.0
+  velocity_m_s: 0.9968
+- force_gf: 150
+  lead_s: 0.08
+  lead_spread_s: 0.0
+  velocity_m_s: 1.0915
+- force_gf: 175
+  lead_s: 0.072
+  lead_spread_s: 0.0
+  velocity_m_s: 1.2283
+- force_gf: 200
+  lead_s: 0.0657
+  lead_spread_s: 0.001
+  velocity_m_s: 1.3658
+- force_gf: 250
+  lead_s: 0.057
+  lead_spread_s: 0.0
+  velocity_m_s: 1.6017
+- force_gf: 300
+  lead_s: 0.051
+  lead_spread_s: 0.0
+  velocity_m_s: 1.7904
+- force_gf: 350
+  lead_s: 0.047
+  lead_spread_s: 0.0
+  velocity_m_s: 1.9666
+- force_gf: 400
+  lead_s: 0.043
+  lead_spread_s: 0.0
+  velocity_m_s: 2.1447
+- force_gf: 500
+  lead_s: 0.0383
+  lead_spread_s: 0.001
+  velocity_m_s: 2.4276
+- force_gf: 600
+  lead_s: 0.035
+  lead_spread_s: 0.0
+  velocity_m_s: 2.6437
+- force_gf: 700
+  lead_s: 0.032
+  lead_spread_s: 0.0
+  velocity_m_s: 2.9274
+- force_gf: 800
+  lead_s: 0.03
+  lead_spread_s: 0.0
+  velocity_m_s: 3.1515
+- force_gf: 900
+  lead_s: 0.028
+  lead_spread_s: 0.0
+  velocity_m_s: 3.3266
+- force_gf: 1000
+  lead_s: 0.027
+  lead_spread_s: 0.0
+  velocity_m_s: 3.5463
+gap:
+- force_gf: 100
+  gap_strike_s: 0.05
+  gap_timing_s: 0.17
+  worst_error_above_gap_strike_ms:
+    0.015: 42.0
+    0.05: 31.0
+    0.3: 41.0
+- force_gf: 200
+  gap_strike_s: 0.07
+  gap_timing_s: 0.17
+  worst_error_above_gap_strike_ms:
+    0.015: 4.4
+    0.05: 13.6
+    0.3: 13.6
+- force_gf: 400
+  gap_strike_s: 0.08
+  gap_timing_s: 0.12
+  worst_error_above_gap_strike_ms:
+    0.015: 1.0
+    0.05: 6.0
+    0.3: 7.0
+- force_gf: 700
+  gap_strike_s: 0.07
+  gap_timing_s: 0.07
+  worst_error_above_gap_strike_ms:
+    0.015: 3.0
+    0.05: 3.0
+    0.3: 4.0
+- force_gf: 1000
+  gap_strike_s: 0.07
+  gap_timing_s: 0.07
+  worst_error_above_gap_strike_ms:
+    0.015: 3.0
+    0.05: 3.0
+    0.3: 2.0
+timing_tol_s: 0.004
+holds_s:
+- 0.015
+- 0.05
+- 0.3
