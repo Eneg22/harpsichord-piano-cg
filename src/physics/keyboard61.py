@@ -8,6 +8,8 @@
   ・物理と描画で同じ並べ方(実時間で動かさないので、ピアノ 88 鍵のように物理だけ離して置く必要がない)
 姿勢: 鍵ごとに 5 個(鍵の回転、ジャックの直動、ダンパー、タング、爪。src/physics/pose_share.py と同じ並び)。
 13 鍵のコード(keyboard.py・jack.py)は、弦の長さの計算を string_geometry に分けただけ(13 鍵の値は変わらない)。
+H1: realtime=True のときだけ、settle() のあとに速い進め方(src/physics/keyboard61_rt.py の Realtime61。休止の鍵を眠らせる、
+  呼び出しを減らす)を用意する。進めるのは step_events()(イベント層込み)。既定(False)は今のまま(動画の書き出しと同じ道。差 0)。
 """
 from __future__ import annotations
 
@@ -45,7 +47,9 @@ def load_keyboard61(path: str | Path = KEYBOARD61_SPEC):
 class HarpsichordKeyboard61(Keyboard):
     """61 鍵。使い方は Keyboard と同じ(set_force(k, f) → step()、event_samples()、settle)。k = 0〜60。"""
 
-    def __init__(self, client: int, time_step: float | None = None):
+    def __init__(self, client: int, time_step: float | None = None, realtime: bool = False, sink=None):
+        """realtime / sink: H1 のリアルタイム演奏だけ(上の説明)。組み立ては realtime によらず同じ。"""
+        self.realtime, self._rt_sink, self.rt = bool(realtime), sink, None
         kp, sim, inp, jp, pp, tp, assumed = load_mechanism(time_step)
         if pp is None or tp is None:
             raise ValueError("61 鍵は爪とタングありの構成(13 鍵と同じ)")
@@ -71,6 +75,20 @@ class HarpsichordKeyboard61(Keyboard):
             for body in self.bodies_of(k):
                 for link in range(-1, p.getNumJoints(body, physicsClientId=self.cid)):
                     p.setCollisionFilterGroupMask(body, link, bit, bit, physicsClientId=self.cid)
+
+    # ------------------------------------------------------------------ H1: リアルタイム用
+    def settle(self, seconds: float = 0.3) -> None:
+        super().settle(seconds)
+        if self.realtime:
+            from .keyboard61_rt import Realtime61
+            self.rt = Realtime61(self, self._rt_sink)    # 休止の状態を読むので、落ち着かせたあとに作る
+
+    def step_events(self) -> list:
+        """realtime のとき: 1 ステップ進めて、このステップのイベントを返す(sink にも渡す)。"""
+        return self.rt.step()
+
+    def n_awake(self) -> int:
+        return self.rt.n_awake() if self.rt is not None else self.n
 
     # ------------------------------------------------------------------ 鍵の番号
     def midi(self, k: int) -> int:

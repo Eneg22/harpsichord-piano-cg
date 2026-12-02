@@ -210,13 +210,17 @@ def test_harpsichord_full_still_builds():
 
 @pytest.mark.smoke
 def test_entry_routes_full_mode(monkeypatch):
+    """H1 で --mode full は 88 / 61 鍵の演奏(src/physics/full_dual.py)に置き換えた(ピアノ・ハープシコードとも)。
+    R1c のピアノだけの演奏(play88.main_play88)と E1b の 61 鍵の表示(full_view.main_full)には行かない。"""
+    import src.physics.full_dual as fd
     import src.physics.keyboard_gui as kg
     import src.physics.piano.play88 as play88
     import src.render.full_view as fv
     called = []
+    monkeypatch.setattr(fd, "main_full_dual", lambda a: called.append(("full_dual", a.instrument)))
     monkeypatch.setattr(play88, "main_play88", lambda a: called.append(("play88", a.instrument)))
     monkeypatch.setattr(fv, "main_full", lambda a: called.append(("full", a.instrument)))
     for inst in ("piano", "harpsichord"):
         monkeypatch.setattr(sys, "argv", ["keyboard_gui", "--mode", "full", "--instrument", inst])
         kg.main()
-    assert called == [("play88", "piano"), ("full", "harpsichord")]
+    assert called == [("full_dual", "piano"), ("full_dual", "harpsichord")]

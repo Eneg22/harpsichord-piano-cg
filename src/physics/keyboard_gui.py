@@ -19,9 +19,9 @@ A W S E D F T G Y H U J K = C4 C#4 D4 D#4 E4 F4 F#4 G4 G#4 A4 A#4 B4 C5。
   --auto        キーボードの代わりに決まった弾き方を繰り返す(計算時間・遅れの測定用。auto_down)
   --auto-switch S 秒ごとに楽器を切り替える(Tab の代わり。測定用)
   --preset      ピアノの音色のプリセット(tools/tone_presets/<名前>.yaml。既定 piano_human_v1)
-  --mode full   R1b: --instrument piano でピアノ 88 鍵のリアルタイム演奏(src/physics/piano/play88.py。← → = オクターブ)。
-                E1b: --instrument harpsichord でハプシコード 61 鍵(F1〜F6、見るだけ。src/render/full_view.py)。
-                既定(--mode play)は今の演奏モードのまま
+  --mode full   H1: ピアノ 88 鍵とハープシコード 61 鍵(F1〜F6)のリアルタイム演奏。Tab で切り替え(src/physics/full_dual.py。
+                ← → = オクターブ)。既定はピアノから、--instrument harpsichord でハープシコードから。
+                既定(--mode play)は今の演奏モードのまま(--instrument の既定は harpsichord)
 
 PyBullet 標準のキーボードショートカット(w = ワイヤーフレーム、s = 影、g = グリッド など)は無効にしている
 (鍵盤のキーと重なるため)。
@@ -59,20 +59,21 @@ def main() -> None:
     ap.add_argument("--auto", choices=["scale", "chord", "gliss"], default=None)
     ap.add_argument("--camera", type=int, choices=[1, 2, 3], default=1)   # K2: 最初のカメラ(spec/view.yaml)
     # K1: 演奏中に Tab で 2 つの楽器を切り替える(src/physics/dual_gui.py)。--instrument は起動したときに選んでいる楽器
-    ap.add_argument("--instrument", choices=["harpsichord", "piano"], default="harpsichord")
+    # H1: 既定は --mode play ならハープシコード(今のまま)、--mode full ならピアノ
+    ap.add_argument("--instrument", choices=["harpsichord", "piano"], default=None)
     # PA5: ピアノの音色のプリセット(tools/tone_presets/<名前>.yaml、音色調整ツールで保存したもの)。指定しなければ piano_human_v1
     ap.add_argument("--preset", default=None)
     ap.add_argument("--auto-switch", type=float, default=None)   # K1: S 秒ごとに切り替える(測定用)
     ap.add_argument("--mode", choices=["play", "full"], default="play")   # E1a: full = 88 鍵の表示
     args = ap.parse_args()
     if args.mode == "full":
-        if args.instrument == "piano":   # R1b: ピアノ 88 鍵のリアルタイム演奏(src/physics/piano/play88.py)
-            from .piano.play88 import main_play88
-            main_play88(args)
-            return
-        from src.render.full_view import main_full   # E1b: ハプシコード 61 鍵(見るだけ。今のまま)
-        main_full(args)
+        # H1: ピアノ 88 鍵とハープシコード 61 鍵の演奏、Tab で切り替え(src/physics/full_dual.py)。
+        #   R1b〜R1c のピアノだけの演奏(play88.main_play88)と、E1b の 61 鍵の表示(full_view.main_full)はこれに置き換えた
+        args.instrument = args.instrument or "piano"
+        from .full_dual import main_full_dual
+        main_full_dual(args)
         return
+    args.instrument = args.instrument or "harpsichord"
     if not args.speed > 0:
         ap.error("--speed は正の数")
     if args.auto_switch is not None and not args.auto_switch > 0:

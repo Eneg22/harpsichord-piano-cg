@@ -1,6 +1,8 @@
 """R1b・R1c: ピアノ 88 鍵のリアルタイム演奏(--mode full --instrument piano)。
 
-実行:  .venv/bin/python -m src.physics.keyboard_gui --mode full --instrument piano [--camera 1|2|3] [--seconds N] [--mute]
+実行:  .venv/bin/python -m src.physics.piano.play88 [--camera 1|2|3] [--seconds N] [--mute] [--auto-octave]
+  H1: keyboard_gui --mode full は 88 / 61 鍵の Tab の切り替え(src/physics/full_dual.py)になった。ピアノの側の動き・キー・帯・
+  数値はここと同じ(OctaveKeys・Band・音声の子プロセスを使う)。この入口はピアノだけの演奏(測定・比較用)として残す。
 キー:  A W S E D F T G Y H U J K = 今のオクターブの C〜上の C(既定 C4〜C5)
        ← / → = オクターブ(A の音 C0〜C7)。ピアノにない音(A0 より下)のキーは何もしない
        ↑ / ↓ = 押す力(13 鍵のピアノと同じ段。既定 200 gf、60〜1000 gf)
@@ -76,10 +78,12 @@ class OctaveKeys:
     同じ鍵を 2 つのキーで押しているときは、数を数え、最初の押下で PRESS、最後の離しで RELEASE を出す。"""
 
     def __init__(self, octave: int = OCTAVE_DEFAULT, n_keys: int = N_KEYS, lowest_midi: int = LOWEST_MIDI,
-                 n_pc: int = 13):
+                 n_pc: int = 13, omin: int = OCTAVE_MIN, omax: int = OCTAVE_MAX):
+        """omin / omax: オクターブの範囲(H1: ハープシコード 61 鍵は 1〜6。既定はピアノの 0〜7)。"""
         self.octave = octave
         self.n_keys = n_keys
         self.lowest_midi = lowest_midi
+        self.omin, self.omax = omin, omax
         self.held: list[int | None] = [None] * n_pc   # キー j で押している鍵(ピアノにない音を押したときは None)
         self.count = [0] * n_keys
 
@@ -93,7 +97,7 @@ class OctaveKeys:
         return [k for k in (self.key_of(j) for j in range(len(self.held))) if k is not None]
 
     def shift(self, d: int) -> bool:
-        o = min(OCTAVE_MAX, max(OCTAVE_MIN, self.octave + d))
+        o = min(self.omax, max(self.omin, self.octave + d))
         if o == self.octave:
             return False
         self.octave = o

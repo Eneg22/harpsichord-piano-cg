@@ -1,0 +1,12 @@
+{
+ "harp61_demo": {
+  "poses": "53ac932a7ad72e523d358918f306e3f351034f8697b9ad53b5f13379e92a0864",
+  "events": "645a9bb17e5f92cb0d4b2341e1d80005a99b0f27c2c75c0effac248ff117fab4",
+  "n_events": 443
+ },
+ "harp13": {
+  "poses": "ec5850bffa58db21a2ca8471c5bd268d3e9ca216b633783182f1f93159d06d50",
+  "events": "c851bea5e9477a8516e608e7950f1997a55d8fbbf07d60653b7853ba729d753e",
+  "n_events": 207
+ }
+}
