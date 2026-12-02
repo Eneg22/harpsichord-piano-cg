@@ -19,8 +19,9 @@ A W S E D F T G Y H U J K = C4 C#4 D4 D#4 E4 F4 F#4 G4 G#4 A4 A#4 B4 C5。
   --auto        キーボードの代わりに決まった弾き方を繰り返す(計算時間・遅れの測定用。auto_down)
   --auto-switch S 秒ごとに楽器を切り替える(Tab の代わり。測定用)
   --preset      ピアノの音色のプリセット(tools/tone_presets/<名前>.yaml。既定 piano_human_v1)
-  --mode full   E1a: 88 鍵の表示(--instrument piano。休止の姿勢、物理は動かさない、弾けない。src/render/full_view.py)。
-                E1b: --instrument harpsichord でハプシコード 61 鍵(F1〜F6)。既定(--mode play)は今の演奏モードのまま
+  --mode full   R1b: --instrument piano でピアノ 88 鍵のリアルタイム演奏(src/physics/piano/play88.py。← → = オクターブ)。
+                E1b: --instrument harpsichord でハプシコード 61 鍵(F1〜F6、見るだけ。src/render/full_view.py)。
+                既定(--mode play)は今の演奏モードのまま
 
 PyBullet 標準のキーボードショートカット(w = ワイヤーフレーム、s = 影、g = グリッド など)は無効にしている
 (鍵盤のキーと重なるため)。
@@ -64,8 +65,12 @@ def main() -> None:
     ap.add_argument("--auto-switch", type=float, default=None)   # K1: S 秒ごとに切り替える(測定用)
     ap.add_argument("--mode", choices=["play", "full"], default="play")   # E1a: full = 88 鍵の表示
     args = ap.parse_args()
-    if args.mode == "full":   # E1a: ピアノ 88 鍵、E1b: ハプシコード 61 鍵
-        from src.render.full_view import main_full
+    if args.mode == "full":
+        if args.instrument == "piano":   # R1b: ピアノ 88 鍵のリアルタイム演奏(src/physics/piano/play88.py)
+            from .piano.play88 import main_play88
+            main_play88(args)
+            return
+        from src.render.full_view import main_full   # E1b: ハプシコード 61 鍵(見るだけ。今のまま)
         main_full(args)
         return
     if not args.speed > 0:
