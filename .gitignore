@@ -19,3 +19,6 @@ renders/
 tests/output/
 analysis/output/
 reference/papers/
+
+# M1: 人間が用意する MIDI ファイル(コミットしない。試し用の assets/midi/demo.mid はコミットする)
+reference/midi/
