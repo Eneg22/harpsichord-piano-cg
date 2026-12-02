@@ -45,7 +45,9 @@ macOS では `pip install pybullet` のビルドが失敗するため、pybullet
 
 # MIDI ファイルの自動演奏(最初に物理と音を計算してから窓を開く。Space で再生、R で最初から)
 .venv/bin/python -m src.render.midi_player --midi assets/midi/demo.mid
+.venv/bin/python -m src.render.midi_player --midi reference/midi/<曲名>.mid
 
+自分の MIDI ファイルは `reference/midi/` に置いてください(コミットされません)。`assets/midi/demo.mid` は試し用のオリジナルの曲です。
 ```
 
 ### 演奏モードのキー
