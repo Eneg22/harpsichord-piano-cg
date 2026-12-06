@@ -33,25 +33,23 @@ macOS では `pip install pybullet` のビルドが失敗するため、pybullet
 
 
 ```
-# 演奏モード 13 鍵(既定はハープシコード)
-.venv/bin/python -m src.physics.keyboard_gui
+# 演奏モード 13 鍵
+.venv/bin/python -m src.physics.keyboard_gui --instrument harpsichord
 .venv/bin/python -m src.physics.keyboard_gui --instrument piano
 
 # 演奏モードをスローで動かす(例: 1/10 の速さ)
 .venv/bin/python -m src.physics.keyboard_gui --speed 0.1
 
-# ピアノ 88 鍵で弾く(鍵盤が見えたら弾ける。起動に約 35 秒)
+# 演奏モード 全鍵
+.venv/bin/python -m src.physics.keyboard_gui --mode full --instrument harpsichord
 .venv/bin/python -m src.physics.keyboard_gui --mode full --instrument piano
 
-# ハープシコード 61 鍵を見る(弾けない)
-.venv/bin/python -m src.physics.keyboard_gui --mode full --instrument harpsichord
-
-# MIDI ファイルの自動演奏(最初に物理と音を計算してから窓を開く)
+# MIDI ファイルの自動演奏
 .venv/bin/python -m src.render.midi_player --midi assets/midi/demo.mid
-.venv/bin/python -m src.render.midi_player --midi reference/midi/<曲名>.mid
+.venv/bin/python -m src.render.midi_player --midi reference/midi/<ファイル名>.mid
 ```
 
-自分の MIDI ファイルは `reference/midi/` に置いてください(コミットされません)。`assets/midi/demo.mid` は試し用のオリジナルの曲です。
+自分の MIDI ファイルは `reference/midi/` に置いてください。`assets/midi/demo.mid` は試し用のオリジナルの曲です。
 
 
 ### 演奏モードのキー
