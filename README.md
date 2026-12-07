@@ -19,18 +19,39 @@
 
 ## 必要なもの
 
-- macOS(Apple Silicon)、Python 3.12
-- ffmpeg(動画の書き出し用)
+- macOS(Apple Silicon)。Intel Mac・Windows・Linux では確かめていません
+- Python 3.12、ffmpeg(動画の書き出し用)
 
+## インストール
+
+ターミナルで、上から順に実行します。
+
+**1. リポジトリを取得する**
+```
+git clone https://github.com/Eneg22/harpsichord-piano-cg.git
+cd harpsichord-piano-cg
+```
+
+**2. Python 3.12 と ffmpeg があるか確かめる**
+```
+python3.12 --version
+ffmpeg -version
+```
+`command not found` と出たら、[Homebrew](https://brew.sh/) で入れます。
+```
+brew install python@3.12 ffmpeg
+```
+
+**3. 仮想環境を作り、必要なパッケージを入れる**
 ```
 python3.12 -m venv .venv
-.venv/bin/pip install pybullet-arm64==3.2.8 numpy sounddevice numba librosa scipy matplotlib pyyaml
+.venv/bin/pip install -r requirements.txt
 ```
+macOS では `pip install pybullet` のビルドが失敗するため、requirements.txt では pybullet-arm64 を使っています(`import pybullet` のまま使えます)。
 
-macOS では `pip install pybullet` のビルドが失敗するため、pybullet-arm64 を使います(`import pybullet` のまま使えます)。
+初めて起動するときは numba のコンパイルで少し待ちます。全鍵の演奏は、起動に約 40 秒かかります。
 
 ## 使い方
-
 
 ```
 # 演奏モード 13 鍵
