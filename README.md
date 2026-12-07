@@ -112,10 +112,7 @@ macOS では `pip install pybullet` のビルドが失敗するため、requirem
 - MIDI の自動演奏(ピアノ 88 鍵、再生の窓と動画): 完成
 - 88 鍵のリアルタイム演奏(ピアノ): 完成
 
-## 資料と参照音
-
-- A. Chaigne, A. Askenfelt (1994), Numerical simulations of piano strings(ハンマーと弦)
-- B. Hirschkorn (2004), Dynamic Model of a Piano Action Mechanism, University of Waterloo(アクションの寸法・質量)
+## 参照音
 - ピアノの参照音: Salamander Grand Piano V3(Alexander Holm、CC BY 3.0)。測定にだけ使い、このリポジトリには含めない
 - ハープシコードの参照音: Freesound pjcohen パック 21464。測定にだけ使い、このリポジトリには含めない
 
