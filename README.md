@@ -107,3 +107,6 @@ macOS では `pip install pybullet` のビルドが失敗するため、pybullet
 | ハープシコード演奏 | ピアノ演奏 | 
 | :---: | :---: |
 |https://github.com/user-attachments/assets/857802f0-5acf-4322-b44f-1e46d61d9028  |  https://github.com/user-attachments/assets/d040fa59-fe19-4d53-baa5-e9fc84a732dc|
+
+## AIの利用
+著者は方針, 実験の設計, 最終判断を担い, 実験計画の補助と参考文献の調査, コードの執筆はAI（Claude Code, Opus 5.5）が担った. 
