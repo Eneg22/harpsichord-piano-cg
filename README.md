@@ -94,9 +94,15 @@ macOS では `pip install pybullet` のビルドが失敗するため、requirem
 | `src/audio/` | 音の合成 |
 | `src/render/` | 88 鍵の表示と動画の書き出し |
 | `src/input/` | 入力の共通層 |
+| `src/events/` | イベント層(鍵ごとの状態機械) |
+| `src/midi/` | MIDI ファイルを押す・離すの動きに変換する |
 | `analysis/` | 参照音の解析と目標値 |
 | `tools/` | 音色調整ツール |
 | `docs/` | 設計メモ・PyBullet の注意点・後回しの項目 |
+| `tests/` | テスト(`tests/data/` は比べるための基準の値) |
+| `assets/midi/` | 試し用の MIDI(`demo.mid`、オリジナルの曲) |
+| `reference/` | 参照音の出典(`SOURCES.md`)と音高の対応表。自分の MIDI は `reference/midi/` に置く(録音と MIDI はリポジトリに含めない) |
+| `renders/` | 書き出した動画と MIDI の計算結果の保存先(実行すると作られる。リポジトリに含めない) |
 
 ## テスト
 
